@@ -1,0 +1,323 @@
+// おおきさ くらべ — メイン
+import { ITEMS, ITEM } from './items.js';
+import { setDpr, drawIcon } from './sprites.js';
+import { Fx } from './fx.js';
+import { UI, FONT } from './ui.js';
+import { Show, roundRect } from './show.js';
+import './real.js';
+import { drawBg } from './bg.js';
+import { unlock, sfx, say, setMuted, isMuted } from './audio.js';
+import { Co, clamp, lerp, TAU } from './util.js';
+
+const Q = new URLSearchParams(location.search);
+
+class Camera {
+  constructor() {
+    this.x = 0; this.y = -0.6; this.z = 220; this.tx = 0; this.ty = -0.6; this.tz = 220;
+    this.speed = 4; this.vw = 1; this.vh = 1;
+    this.shk = 0; this.ox = 0; this.oy = 0;
+    this.safe = { l: 112, r: 26, t: 104, b: 26 };
+  }
+  sx(wx) { return (wx - this.x) * this.z + this.vw / 2 + this.ox; }
+  sy(wy) { return (wy - this.y) * this.z + this.vh / 2 + this.oy; }
+  wx(sx) { return (sx - this.vw / 2 - this.ox) / this.z + this.x; }
+  wy(sy) { return (sy - this.vh / 2 - this.oy) / this.z + this.y; }
+  frame(r, o) {
+    o = o || {};
+    const s = this.safe;
+    const aw = this.vw - s.l - s.r, ah = this.vh - s.t - s.b;
+    const z = Math.min(aw / (r.x1 - r.x0), ah / (r.y1 - r.y0));
+    this.tz = z;
+    this.tx = (r.x0 + r.x1) / 2 - ((s.l - s.r) / 2) / z;
+    this.ty = (r.y0 + r.y1) / 2 - ((s.t - s.b) / 2) / z;
+    if (o.speed) this.speed = o.speed;
+    if (o.snap) { this.x = this.tx; this.y = this.ty; this.z = this.tz; }
+  }
+  // いま うつっている はんい（ワールド）
+  view() { return { x0: this.wx(0), x1: this.wx(this.vw), y0: this.wy(0), y1: this.wy(this.vh) }; }
+  shake(a) { this.shk = Math.max(this.shk, a); }
+  update(dt) {
+    const k = 1 - Math.exp(-this.speed * dt);
+    const lz = Math.log(this.z), ltz = Math.log(this.tz);
+    const w0 = 1 / this.z;
+    const nz = Math.exp(lz + (ltz - lz) * k);
+    let a = k;
+    if (Math.abs(ltz - lz) > 0.03) {
+      const w1 = 1 / nz, wt = 1 / this.tz;
+      a = clamp((w1 - w0) / (wt - w0), 0, 1);
+      a = Math.max(a, k * 0.25);
+    }
+    this.x += (this.tx - this.x) * a; this.y += (this.ty - this.y) * a;
+    this.z = nz;
+    this.shk *= Math.exp(-dt * 8);
+    if (this.shk > 0.3) { this.ox = (Math.random() - 0.5) * 2 * this.shk; this.oy = (Math.random() - 0.5) * 2 * this.shk; }
+    else { this.ox = 0; this.oy = 0; }
+  }
+}
+
+const cv = document.getElementById('cv');
+const c = cv.getContext('2d');
+
+const g = {
+  cv, c, vw: 1, vh: 1, dpr: 1, t: 0,
+  cam: new Camera(), fx: new Fx(), ui: null, show: null,
+  picks: [], state: 'title', co: new Co(),
+  speed: +(Q.get('speed') || 1), paused: !!Q.get('paused'),
+  lastInput: 0, pickLock: false, demoOn: false, pickFlash: 0,
+  _scratch: null,
+  scratch() {
+    if (!this._scratch) this._scratch = document.createElement('canvas');
+    if (this._scratch.width !== cv.width || this._scratch.height !== cv.height) { this._scratch.width = cv.width; this._scratch.height = cv.height; }
+    return this._scratch;
+  },
+};
+window.__g = g;
+
+function resize() {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  g.vw = vw; g.vh = vh; g.dpr = dpr;
+  cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
+  g.cam.vw = vw; g.cam.vh = vh;
+  setDpr(dpr);
+  if (g.ui) g.ui.layout();
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+resize();
+g.ui = new UI(g);
+
+// ------------------------------------------------------------
+// ながれ
+// ------------------------------------------------------------
+function autoMode(a, b) {
+  if (a.id === b.id) return 'h';
+  if (a.mat === 'liquid' && b.mat === 'liquid') return 'v';
+  return a.tr.pref || 'h';
+}
+
+g.startShow = function (a, b, mode, opts) {
+  if (g.show) g.show.dispose();
+  g.fx.clear();
+  const seed = Q.get('seed') ? +Q.get('seed') : (Math.random() * 1e9) | 0;
+  g.lastPair = [a, b];
+  g.show = new Show(g, a, b, mode || autoMode(a, b), seed, opts);
+  g.ui.shelfT = 0;
+};
+
+g.pick = function (item, auto) {
+  if (!auto) g.stopDemo();
+  if (g.pickLock) return;
+  if (g.picks.length >= 2) g.picks = [];
+  g.picks.push(item);
+  g.ui.slotPop[g.picks.length - 1] = 1;
+  sfx.pick();
+  say(item.name);
+  if (g.picks.length === 2) {
+    g.pickLock = true;
+    g.pickFlash = 1;
+    const [a, b] = g.picks;
+    g.co.run(function* () {
+      yield 0.8;
+      g.startShow(a, b);
+      yield 0.25;
+      g.picks = []; g.pickLock = false; g.pickFlash = 0;
+    });
+  }
+};
+
+g.stopDemo = function () {
+  if (g.demoOn) { g.demoOn = false; g.ui.hand.on = false; g.co.stop(g.demoTask); }
+};
+
+function* demo() {
+  const ui = g.ui, h = ui.hand;
+  g.demoOn = true;
+  yield 0.7;
+  const ids = (Q.get('demo') || 'man,rocket').split(',');
+  h.x = g.vw * 0.5; h.y = g.vh * 0.45;
+  for (const id of ids) {
+    const p = ui.itemCenter(id);
+    h.on = true;
+    const sx = h.x, sy = h.y;
+    for (let t = 0; t < 1; t += g.dt / 0.7) {
+      const e = t * t * (3 - 2 * t);
+      h.x = lerp(sx, p.x + 8, e); h.y = lerp(sy, p.y + 10, e) - Math.sin(e * Math.PI) * 40;
+      yield;
+    }
+    h.x = p.x + 8; h.y = p.y + 10;
+    h.press = 1;
+    yield 0.12;
+    ui.pressed('i' + ui.items.findIndex((q) => q.id === id));
+    g.pick(ITEM[id], true);
+    yield 0.55;
+  }
+  h.on = false;
+  g.demoOn = false;
+}
+
+function begin() {
+  unlock();
+  g.state = 'play';
+  g.ui.shelfT = 1; g.ui.shelf = 0;
+  sfx.fanfare();
+  if (Q.get('a') && Q.get('b') && ITEM[Q.get('a')] && ITEM[Q.get('b')]) {
+    g.startShow(ITEM[Q.get('a')], ITEM[Q.get('b')], Q.get('m') || undefined, { quiet: !!Q.get('quiet') });
+  } else if (!Q.get('nodemo')) {
+    g.demoTask = g.co.run(demo());
+  }
+}
+
+// ------------------------------------------------------------
+// にゅうりょく
+// ------------------------------------------------------------
+const ptr = { down: false, id: null, x: 0, y: 0 };
+function pos(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+
+cv.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  const p = pos(e);
+  g.lastInput = g.t;
+  unlock();
+  if (g.state === 'title') { begin(); return; }
+  const ui = g.ui, hit = ui.hit(p.x, p.y);
+  if (hit) {
+    switch (hit.type) {
+      case 'item': ui.pressed('i' + hit.i); g.pick(hit.item); break;
+      case 'random': {
+        ui.pressed('i' + hit.i);
+        const pool = ITEMS.filter((it) => !g.picks.includes(it));
+        g.pick(pool[Math.floor(Math.random() * pool.length)]);
+        break;
+      }
+      case 'star': ui.pressed('star'); sfx.tap(); g.stopDemo(); if (g.show) g.show.toggleMagic(); break;
+      case 'aspect':
+        ui.pressed('a' + 'hwav'.indexOf(hit.mode)); sfx.pick(); g.stopDemo();
+        if (g.show && g.show.mode !== hit.mode) g.startShow(g.show.a, g.show.b, hit.mode, { soft: true });
+        break;
+      case 'tab':
+        ui.pressed('tab'); sfx.tap(); g.stopDemo();
+        ui.shelfT = ui.shelfT > 0.5 ? 0 : 1;
+        if (!g.pickLock) g.picks = [];
+        break;
+      case 'sound': setMuted(!isMuted()); break;
+    }
+    return;
+  }
+  if (g.show) {
+    if (ui.shelf > 0.5 && !g.pickLock) { ui.shelfT = 0; g.picks = []; sfx.tap(); return; }
+    ptr.down = true; ptr.id = e.pointerId; ptr.x = p.x; ptr.y = p.y;
+    g.show.poke(g.cam.wx(p.x), g.cam.wy(p.y));
+  }
+}, { passive: false });
+cv.addEventListener('pointermove', (e) => {
+  if (!ptr.down || e.pointerId !== ptr.id) return;
+  const p = pos(e);
+  ptr.x = p.x; ptr.y = p.y;
+  if (g.show) g.show.drag(g.cam.wx(p.x), g.cam.wy(p.y));
+}, { passive: false });
+function up(e) {
+  if (e.pointerId !== ptr.id) return;
+  ptr.down = false;
+  if (g.show) g.show.letGo();
+}
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+for (const ev of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu', 'dblclick'])
+  document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+
+// ------------------------------------------------------------
+// まいフレーム
+// ------------------------------------------------------------
+function update(dt) {
+  g.dt = dt;
+  g.t += dt;
+  g.co.update(dt);
+  if (g.show) g.show.update(dt);
+  g.fx.update(dt);
+  g.cam.update(dt);
+  g.ui.update(dt);
+  // おわったら たなを だす
+  const s = g.show;
+  if (s && s.state === 'settled' && g.ui.shelfT === 0 && g.t - s.settledAt > 8 && g.t - g.lastInput > 6) g.ui.shelfT = 1;
+}
+
+function drawTitle() {
+  const { vw, vh, t } = g;
+  const ids = ['cat', 'girl', 'elephant', 'giraffe', 'tower'];
+  const hs = [0.1, 0.2, 0.3, 0.44, 0.66];
+  let x = vw * 0.12;
+  ids.forEach((id, i) => {
+    const it = ITEM[id];
+    if (!it) return;
+    const h = vh * hs[i], w = h * it.aw / it.ah;
+    const bob = Math.abs(Math.sin(t * 2.2 + i * 0.9)) * vh * 0.018;
+    drawIcon(c, it, x + w / 2, vh * 0.86 - h / 2 - bob, Math.max(w, h), 'happy', Math.sin(t * 2.2 + i) * 0.03);
+    x += w + vw * 0.035;
+  });
+  c.save();
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `900 ${Math.round(vh * 0.085)}px ${FONT}`;
+  c.lineWidth = 12; c.strokeStyle = '#ffffff'; c.lineJoin = 'round'; c.fillStyle = '#ff5d8f';
+  c.strokeText('おおきさ くらべ', vw * 0.36, vh * 0.16); c.fillText('おおきさ くらべ', vw * 0.36, vh * 0.16);
+  // スタート ボタン
+  const s = 1 + Math.sin(t * 4) * 0.06, r = vh * 0.13;
+  c.translate(vw * 0.36, vh * 0.45); c.scale(s, s);
+  c.fillStyle = '#ffd84a'; c.strokeStyle = '#ffffff'; c.lineWidth = 10;
+  c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill(); c.stroke();
+  c.fillStyle = '#ffffff'; c.strokeStyle = '#d48f00'; c.lineWidth = 6;
+  c.beginPath(); c.moveTo(-r * 0.28, -r * 0.42); c.lineTo(r * 0.5, 0); c.lineTo(-r * 0.28, r * 0.42); c.closePath(); c.fill(); c.stroke();
+  c.restore();
+}
+
+function drawRotate() {
+  // たてむきの ときは「よこに してね」の え
+  const { vw, vh, t } = g;
+  c.fillStyle = 'rgba(143,211,255,0.96)'; c.fillRect(0, 0, vw, vh);
+  c.save();
+  c.translate(vw / 2, vh / 2);
+  const k = (Math.sin(t * 2) + 1) / 2;
+  c.rotate(-Math.PI / 2 * (k * k * (3 - 2 * k)));
+  c.fillStyle = '#ffffff'; c.strokeStyle = '#5a3d2b'; c.lineWidth = 6;
+  roundRect(c, -60, -85, 120, 170, 16); c.fill(); c.stroke();
+  c.fillStyle = '#bfe6ff'; roundRect(c, -48, -70, 96, 140, 8); c.fill();
+  c.restore();
+}
+
+function draw() {
+  c.setTransform(g.dpr, 0, 0, g.dpr, 0, 0);
+  drawBg(c, g.cam, g.t);
+  if (g.state === 'title') { drawTitle(); }
+  else {
+    if (g.show) {
+      g.show.draw(c);
+      g.fx.draw(c, g.cam, 0);
+      g.fx.drawEmotes(c, g.cam);
+      g.fx.draw(c, g.cam, 1);
+    }
+    g.ui.draw(c);
+  }
+  if (g.vh > g.vw * 1.1) drawRotate();
+}
+
+let last = performance.now();
+function loop(now) {
+  let dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (!g.paused) {
+    dt *= g.speed;
+    const n = Math.max(1, Math.ceil(dt / 0.034));
+    for (let i = 0; i < n; i++) update(dt / n);
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+// テストよう：じかんを すすめる
+g.advance = function (sec) {
+  const n = Math.ceil(sec * 60);
+  for (let i = 0; i < n; i++) update(1 / 60);
+  draw();
+};
+g.begin = begin;
+if (Q.get('mute')) setMuted(true);
+if (Q.get('skip')) begin();
+requestAnimationFrame(loop);

@@ -1,0 +1,170 @@
+// スプライト（えを あらかじめ ちいさな キャンバスに かいておく）
+import { drawItem, drawFace, Pen, C } from './draw.js';
+
+let DPR = 1;
+export function setDpr(d) { DPR = d; }
+
+const PADF = 0.04;
+const cache = new Map();
+const tiles = new Map();
+const masks = new Map();
+const colors = new Map();
+
+function variantObj(vk) { return vk ? { [vk]: 1 } : {}; }
+
+// みずの かたまり（まほうで かたまった みず）
+function lumpFace(item) {
+  return { x: item.aw / 2, y: item.ah * 0.52, s: Math.min(item.aw, item.ah) * 0.27, blush: '#ff9fb5' };
+}
+function paintLump(ctx, item, expr) {
+  const lw = Math.min(item.aw, item.ah) * 0.035;
+  const p = new Pen(ctx, lw);
+  const { aw, ah } = item;
+  const r = Math.min(aw, ah) * 0.24;
+  p.r(lw, lw, aw - lw * 2, ah - lw * 2, r, C.water, { s: '#3b93c9' });
+  p.r(lw * 2.2, lw * 2.2, aw - lw * 4.4, Math.max(ah * 0.16, lw * 2), r * 0.6, '#c4efff', { o: 0, a: 0.75 });
+  p.hi(aw * 0.2, ah * 0.36, Math.min(aw, ah) * 0.06, Math.min(aw, ah) * 0.12, 0.4, 0.7);
+  drawFace(ctx, lumpFace(item), expr || 'normal');
+}
+
+function paint(ctx, item, expr, vk) {
+  if (vk === 'lump') paintLump(ctx, item, expr);
+  else drawItem(ctx, item, expr, variantObj(vk));
+}
+
+function bucket(item, need) {
+  const maxDim = Math.max(item.aw, item.ah);
+  let b = Math.pow(2, Math.ceil(Math.log2(Math.max(need, 1e-6))));
+  const minB = Math.pow(2, Math.ceil(Math.log2(10 / maxDim)));
+  if (b < minB) b = minB;
+  return b;
+}
+
+export function getSprite(item, expr, vk, need) {
+  const b = bucket(item, need);
+  const maxDim = Math.max(item.aw, item.ah);
+  if (maxDim * b > 1300) return null;
+  const key = item.id + '|' + expr + '|' + (vk || '') + '|' + b;
+  let sp = cache.get(key);
+  if (!sp) {
+    const pad = maxDim * PADF;
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(2, Math.ceil((item.aw + pad * 2) * b));
+    cv.height = Math.max(2, Math.ceil((item.ah + pad * 2) * b));
+    const c = cv.getContext('2d');
+    c.scale(b, b);
+    c.translate(pad, pad);
+    paint(c, item, expr, vk);
+    sp = { cv, b, pad, w: cv.width / b, h: cv.height / b };
+    cache.set(key, sp);
+  }
+  return sp;
+}
+
+// まんなか (cx,cy) に、おおきさ (w,h) で かく。ctx は CSSピクセル（DPR ずみ）
+export function drawItemAt(ctx, item, expr, vk, cx, cy, w, h, rot, flip, alpha) {
+  if (w < 0.3 && h < 0.3) return;
+  const sx = w / item.aw, sy = h / item.ah;
+  const sp = getSprite(item, expr || 'normal', vk, Math.max(sx, sy) * DPR);
+  if (sp && !rot && !flip && (alpha == null || alpha >= 1)) {
+    ctx.drawImage(sp.cv, cx - w / 2 - sp.pad * sx, cy - h / 2 - sp.pad * sy, sp.w * sx, sp.h * sy);
+    return;
+  }
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (rot) ctx.rotate(rot);
+  ctx.scale(flip ? -sx : sx, sy);
+  if (alpha != null && alpha < 1) ctx.globalAlpha *= alpha;
+  if (sp) ctx.drawImage(sp.cv, -item.aw / 2 - sp.pad, -item.ah / 2 - sp.pad, sp.w, sp.h);
+  else { ctx.translate(-item.aw / 2, -item.ah / 2); paint(ctx, item, expr || 'normal', vk); }
+  ctx.restore();
+}
+
+// タイル（しきつめ もよう よう。よはく なし）
+export function getTile(item, expr, vk, need) {
+  const b = bucket(item, need);
+  const key = item.id + '|' + expr + '|' + (vk || '') + '|' + b;
+  let t = tiles.get(key);
+  if (!t) {
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(item.aw * b));
+    cv.height = Math.max(1, Math.round(item.ah * b));
+    const c = cv.getContext('2d');
+    c.scale(cv.width / item.aw, cv.height / item.ah);
+    paint(c, item, expr, vk);
+    t = { cv, pat: null };
+    tiles.set(key, t);
+  }
+  return t;
+}
+
+// しきつめ: (x,y) から cols×rows こ、1こ の おおきさ cw×ch（CSS px）。ctx の へんかんは そのまま
+export function fillTiles(ctx, item, expr, vk, x, y, cols, rows, cw, ch) {
+  const t = getTile(item, expr || 'normal', vk, Math.max(cw / item.aw, ch / item.ah) * DPR);
+  if (!t.pat) t.pat = ctx.createPattern(t.cv, 'repeat');
+  const m = new DOMMatrix();
+  m.translateSelf(x, y);
+  m.scaleSelf(cw / t.cv.width, ch / t.cv.height);
+  t.pat.setTransform(m);
+  ctx.fillStyle = t.pat;
+  ctx.fillRect(x, y, cols * cw, rows * ch);
+}
+
+// へいきんの いろ
+export function avgColor(item, vk) {
+  const key = item.id + '|' + (vk || '');
+  let col = colors.get(key);
+  if (!col) {
+    const cv = document.createElement('canvas');
+    const s = 24 / Math.max(item.aw, item.ah);
+    cv.width = Math.max(1, Math.round(item.aw * s)); cv.height = Math.max(1, Math.round(item.ah * s));
+    const c = cv.getContext('2d', { willReadFrequently: true });
+    c.scale(cv.width / item.aw, cv.height / item.ah);
+    paint(c, item, 'none', vk);
+    const d = c.getImageData(0, 0, cv.width, cv.height).data;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3] / 255;
+      r += d[i] * a; g += d[i + 1] * a; b += d[i + 2] * a; n += a;
+    }
+    n = n || 1;
+    col = { r: r / n, g: g / n, b: b / n, cover: n / (cv.width * cv.height) };
+    col.css = `rgb(${col.r | 0},${col.g | 0},${col.b | 0})`;
+    colors.set(key, col);
+  }
+  return col;
+}
+
+// シルエット（かたち の マスク）
+export function getMask(item, vk) {
+  const key = item.id + '|' + (vk || '');
+  let m = masks.get(key);
+  if (!m) {
+    const s = 200 / Math.max(item.aw, item.ah);
+    const w = Math.max(2, Math.round(item.aw * s)), h = Math.max(2, Math.round(item.ah * s));
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const c = cv.getContext('2d', { willReadFrequently: true });
+    c.scale(w / item.aw, h / item.ah);
+    paint(c, item, 'none', vk);
+    const d = c.getImageData(0, 0, w, h).data;
+    const a = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
+    m = {
+      w, h, a,
+      // u,v: 0..1（はこの なかの いち）
+      inside(u, v) {
+        if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
+        return a[Math.floor(v * h) * w + Math.floor(u * w)] > 100;
+      },
+    };
+    masks.set(key, m);
+  }
+  return m;
+}
+
+// アイコン（わくに おさまる ように かく）
+export function drawIcon(ctx, item, cx, cy, size, expr, rot, vk) {
+  const s = Math.min(size / item.aw, size / item.ah);
+  drawItemAt(ctx, item, expr || 'normal', vk, cx, cy, item.aw * s, item.ah * s, rot || 0, false, 1);
+}
