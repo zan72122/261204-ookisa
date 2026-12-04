@@ -644,7 +644,7 @@ export class Show {
       if (floor) {
         // ゆかに ならんだ なかまを すこし すきまを あけて みせる
         const it = this.unit, k = Math.min(R0 * 0.62 / it.ah, R0 * 0.62 / it.aw) * (R / R0);
-        const w = it.aw * k, h = it.ah * k, px = w * 1.04, py = Math.max(h * 0.62, R0 * 0.3);
+        const w = it.aw * k, h = it.ah * k, px = w * 1.04, py = Math.max(h * 0.82, R0 * 0.3);
         for (let r = -3; r <= 3; r++) for (let q = -3; q <= 3; q++) {
           const x = lx + (q + (r & 1 ? 0.5 : 0)) * px, y = ly + r * py + h * 0.1;
           if (Math.hypot(x - lx, y - ly) > R + Math.max(w, h)) continue;
