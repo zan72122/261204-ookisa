@@ -121,12 +121,36 @@ export class Fx {
     return e;
   }
 
+  // ---- 3D で かく もの（しずく・かみふぶき）----
+  drawGL(R, cam) {
+    this.gl = true;
+    const l = this.p;
+    const x0 = cam.wx(-60), x1 = cam.wx(cam.vw + 60), y0 = cam.wy(-60), y1 = cam.wy(cam.vh + 120);
+    for (let i = 0; i < l.length; i++) {
+      const o = l[i];
+      if (o.t < 0 || (o.type !== 'drop' && o.type !== 'conf')) continue;
+      if (o.x < x0 || o.x > x1 || o.y < y0 || o.y > y1) continue;
+      const k = o.t / o.life;
+      if (o.type === 'drop') {
+        let s = Math.max(o.size * 1.5, 2.4 / cam.z) * (k > 0.75 ? (1 - k) * 4 : 1);
+        const sp = Math.hypot(o.vx, o.vy), st = Math.min(0.5, sp / (o.size * 60 + 1e-9) * 0.25);
+        const a = Math.atan2(o.vy, o.vx) + Math.PI / 2;
+        if (!o.col || o.col === '#6ecbf5') R.item('drop', o.x, o.y, s * (1 - st * 0.4), s * (1 + st), a, false, 1, { px: 60, z: o.z || 0 });
+        else R.item('orb', o.x, o.y, s * (1 - st * 0.4), s * (1 + st), a, false, 1, { px: 60, tint: o.col, z: o.z || 0 });
+      } else {
+        const s = Math.max(o.size, 3 / cam.z) * (k > 0.8 ? (1 - k) * 5 : 1);
+        R.item('cube', o.x, o.y, s, s * (0.25 + 0.75 * Math.abs(Math.cos(o.t * 9 + o.rot))), o.rot, false, 1, { px: 40, tint: o.col, depth: s * 0.1 });
+      }
+    }
+  }
+
   // ---- かく ----
   draw(c, cam, layer) {
     const l = this.p;
     for (let i = 0; i < l.length; i++) {
       const o = l[i];
       if (o.t < 0 || (o.layer || 0) !== layer) continue;
+      if (this.gl && (o.type === 'drop' || o.type === 'conf')) continue;
       const k = o.t / o.life;
       const x = cam.sx(o.x), y = cam.sy(o.y);
       let s = o.size * cam.z;

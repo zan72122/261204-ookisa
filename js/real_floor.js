@@ -158,6 +158,7 @@ P.realFloor = function* () {
       for (const u of us) u.mode = 'gone';
       sfx.splash(1);
       const pud = { t: 0, grow: 0, behind: false, x0: 0, x1: 0, update(dt) { this.t += dt; this.grow = Math.min(1, this.grow + dt * 1.8); }, draw() {},
+        gl() { const k = 1 + 0.3 * ease.out3(this.grow); return { x: 0, z: cz, rx: W / 2 * k, rz: D / 2 * k, col, t: this.t }; },
         drawFlat(c, cam) {
           const k = 1 + 0.3 * ease.out3(this.grow);
           const x = cam.sx(0), y = cam.sy(cz * FZ), rx = W / 2 * k * cam.z, ry = D / 2 * FZ * k * cam.z;
@@ -345,6 +346,7 @@ P.floorFree = function* (mc) {
       for (const u of us) { x0 = Math.min(x0, u.x - u.w / 2); x1 = Math.max(x1, u.x + u.w / 2); z0 = Math.min(z0, u.fz - u.cd / 2); z1 = Math.max(z1, u.fz + u.cd / 2); u.mode = 'gone'; fx.drops(u.x, u.fz * FZ - uh * 0.4, uh * 0.15, 3, { col, speed: 0.6, floor: u.fz * FZ }); }
       const cx = (x0 + x1) / 2, czz = (z0 + z1) / 2, rx = (x1 - x0) / 2, rz = (z1 - z0) / 2;
       this.waters.push({ t: 0, grow: 0, update(dt) { this.t += dt; this.grow = Math.min(1, this.grow + dt * 1.5); }, draw() {},
+        gl() { const k = 1 + 0.4 * ease.out3(this.grow); return { x: cx, z: czz, rx: rx * k * 1.1, rz: rz * k * 1.3, col, t: this.t }; },
         drawFlat(c, cam) {
           const k = 1 + 0.4 * ease.out3(this.grow);
           c.save(); c.globalAlpha = 0.78; c.fillStyle = col;

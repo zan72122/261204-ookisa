@@ -1,6 +1,6 @@
 // おおきさ くらべ — メイン
 import { ITEMS, ITEM } from './items.js';
-import { setDpr, drawIcon } from './sprites.js';
+import { setDpr, drawIcon, setGL, pumpIcons } from './sprites.js';
 import { Fx } from './fx.js';
 import { UI, FONT } from './ui.js';
 import { Show, roundRect } from './show.js';
@@ -8,14 +8,18 @@ import './real.js';
 import { drawBg } from './bg.js';
 import { unlock, sfx, say, setMuted, isMuted } from './audio.js';
 import { Co, clamp, lerp, TAU } from './util.js';
+import { Renderer } from './gl/renderer.js';
+import { ICON_LOOK, TITLE_LOOK, lookForShow, motionForShow } from './style.js';
+import './show_gl.js';
 
 const Q = new URLSearchParams(location.search);
+const GL = Q.get('gl') === '1';      // 3D（WebGL）で かく
 
 class Camera {
   constructor() {
     this.x = 0; this.y = -0.6; this.z = 220; this.tx = 0; this.ty = -0.6; this.tz = 220;
     this.speed = 4; this.vw = 1; this.vh = 1;
-    this.shk = 0; this.ox = 0; this.oy = 0;
+    this.shk = 0; this.ox = 0; this.oy = 0; this.ax = 0; this.ay = 0;
     this.safe = { l: 112, r: 26, t: 100, b: 58 };
   }
   sx(wx) { return (wx - this.x) * this.z + this.vw / 2 + this.ox; }
@@ -52,6 +56,7 @@ class Camera {
     this.shk *= Math.exp(-dt * 8);
     if (this.shk > 0.3) { this.ox = (Math.random() - 0.5) * 2 * this.shk; this.oy = (Math.random() - 0.5) * 2 * this.shk; }
     else { this.ox = 0; this.oy = 0; }
+    this.ox += this.ax; this.oy += this.ay;     // てもち カメラの ゆれ
   }
 }
 
@@ -82,6 +87,21 @@ function resize() {
   setDpr(dpr);
   if (g.ui) g.ui.layout();
 }
+// ---- 3D ----
+if (GL) {
+  const glcv = document.getElementById('gl');
+  glcv.style.display = 'block';
+  document.body.style.background = '#1c2230';
+  try {
+    g.R = new Renderer(glcv);
+    g.rscale = +(Q.get('rs') || 1);
+    g.R.load(Q.get('assets') || 'assets/').then(() => {
+      setGL(g.R, ICON_LOOK);
+      g.glReady = true;
+      if (g.wantBegin) { g.wantBegin = false; begin(); }
+    }).catch((e) => { g.glError = String(e); console.error(e); });
+  } catch (e) { g.glError = String(e); console.error(e); }
+}
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 resize();
@@ -103,6 +123,7 @@ g.startShow = function (a, b, mode, opts) {
   const seed = Q.get('seed') ? +Q.get('seed') : (Math.random() * 1e9) | 0;
   g.lastPair = [a, b];
   g.show = new Show(g, a, b, mode || autoMode(a, b), seed, opts);
+  if (GL) { g.look = lookForShow(g.show); g.show.motion = motionForShow(g.show); g.R.lookId++; }
   g.ui.shelfT = 0;
 };
 
@@ -188,6 +209,7 @@ function* hint() {
 }
 
 function begin() {
+  if (GL && !g.glReady) { g.wantBegin = true; return; }
   unlock();
   g.state = 'play';
   g.ui.shelfT = 1; g.ui.shelf = 0;
@@ -328,7 +350,90 @@ function drawRotate() {
   c.restore();
 }
 
+// ---- 3D の ばめん ----
+const TITLE_IDS = ['cat', 'girl', 'elephant', 'giraffe', 'tower'];
+const TITLE_H = [0.42, 0.92, 1.5, 2.25, 3.25];
+function drawTitleGL(R) {
+  const t = g.t;
+  let x = -2.6;
+  TITLE_IDS.forEach((id, i) => {
+    const it = ITEM[id];
+    if (!it || !R.has(id)) return;
+    const h = TITLE_H[i], w = h * it.aw / it.ah;
+    const k = Math.abs(Math.sin(t * 2.2 + i * 0.9));
+    const hop = g.state === 'title' ? k * k * h * 0.05 : 0;
+    R.item(id, x + w / 2, -h / 2 - hop, w, h * (1 + (g.state === 'title' ? (k - 0.5) * 0.02 : 0)), Math.sin(t * 2.2 + i) * 0.02, false, 1, { seed: i * 0.3, wob: 0.01 });
+    x += w + 0.32;
+  });
+}
+function drawTitleOver() {
+  const { vw, vh, t } = g;
+  c.save();
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `900 ${Math.round(vh * 0.085)}px ${FONT}`;
+  c.shadowColor = 'rgba(30,20,10,0.45)'; c.shadowBlur = 18; c.shadowOffsetY = 5;
+  c.fillStyle = '#fffaf0';
+  c.fillText('おおきさ くらべ', vw * 0.36, vh * 0.16);
+  // スタート ボタン（ガラスの たま）
+  const s = 1 + Math.sin(t * 4) * 0.05, r = vh * 0.12;
+  c.translate(vw * 0.36, vh * 0.42); c.scale(s, s);
+  let gr = c.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
+  gr.addColorStop(0, '#fff3c4'); gr.addColorStop(0.45, '#ffc93a'); gr.addColorStop(1, '#d98a00');
+  c.fillStyle = gr;
+  c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill();
+  c.shadowColor = 'transparent';
+  gr = c.createLinearGradient(0, -r, 0, 0);
+  gr.addColorStop(0, 'rgba(255,255,255,0.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = gr;
+  c.beginPath(); c.ellipse(0, -r * 0.42, r * 0.62, r * 0.4, 0, 0, TAU); c.fill();
+  c.fillStyle = '#fffdf5';
+  c.shadowColor = 'rgba(120,60,0,0.5)'; c.shadowBlur = 6; c.shadowOffsetY = 2;
+  c.beginPath(); c.moveTo(-r * 0.26, -r * 0.4); c.lineTo(r * 0.48, 0); c.lineTo(-r * 0.26, r * 0.4); c.closePath(); c.fill();
+  c.restore();
+}
+function drawLoading() {
+  const { vw, vh, t } = g;
+  c.save();
+  c.fillStyle = '#1c2230'; c.fillRect(0, 0, vw, vh);
+  for (let i = 0; i < 3; i++) {
+    const k = Math.abs(Math.sin(t * 3 - i * 0.5));
+    c.fillStyle = `rgba(255,236,190,${0.35 + k * 0.6})`;
+    c.beginPath(); c.arc(vw / 2 + (i - 1) * 46, vh / 2 - k * 18, 13, 0, TAU); c.fill();
+  }
+  c.restore();
+}
+const STAGE = { x0: -3.3, x1: 3.3, y0: -3.55, y1: 0.42 };
+function drawGLFrame() {
+  const R = g.R;
+  c.setTransform(g.dpr, 0, 0, g.dpr, 0, 0);
+  c.clearRect(0, 0, g.vw, g.vh);
+  if (!g.glReady) { drawLoading(); return; }
+  R.resize(g.vw, g.vh, g.dpr, g.rscale);
+  g.iconsLeft = pumpIcons(g.state === 'title' ? 4 : 2);
+  const stage = !g.show;
+  if (stage) g.cam.frame(STAGE, { snap: g.state === 'title' || !g.stageSet, speed: 3 });
+  g.stageSet = stage;
+  R.begin(g.cam, stage ? TITLE_LOOK : g.look, g.t);
+  if (stage) drawTitleGL(R);
+  else g.show.drawGL(R);
+  g.fx.drawGL(R, g.cam);
+  R.end();
+  if (g.state === 'title') drawTitleOver();
+  else {
+    if (g.show) {
+      g.fx.draw(c, g.cam, -1);
+      g.fx.draw(c, g.cam, 0);
+      g.fx.drawEmotes(c, g.cam);
+      g.fx.draw(c, g.cam, 1);
+      g.show.drawLensRing(c);
+    }
+    g.ui.draw(c);
+  }
+  if (g.vh > g.vw * 1.1) drawRotate();
+}
+
 function draw() {
+  if (GL) return drawGLFrame();
   c.setTransform(g.dpr, 0, 0, g.dpr, 0, 0);
   drawBg(c, g.cam, g.t);
   if (g.state === 'title') { drawTitle(); }

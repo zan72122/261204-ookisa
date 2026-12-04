@@ -144,7 +144,7 @@ layout(location=4) in float a_thin;
 layout(location=5) in vec4 i_a;       // x, y, z, かいてん
 layout(location=6) in vec4 i_b;       // sx, sy, sz, とうめいど
 layout(location=7) in vec4 i_c;       // みずぎわ y, タネ, しなり x, ゆれ
-layout(location=8) in vec4 i_d;       // あかみ, ぬれ, ひかり, -
+layout(location=8) in vec4 i_d;       // あかみ, ぬれ, ひかり, いろ（r + g*256 + b*65536、0 = なし）
 uniform vec3 u_qc, u_qh;
 uniform float u_ah;
 uniform vec4 u_mA[16], u_mB[16], u_mC[16], u_mD[16];
@@ -153,10 +153,11 @@ out vec3 v_P; out vec3 v_N; out vec3 v_mp; out vec4 v_col; out float v_thin;
 flat out vec4 v_mA; flat out vec4 v_mB; flat out vec4 v_mC; flat out vec4 v_mD;
 out vec4 v_inst;   // alpha, clipY, flush, wet
 out float v_ws;
+flat out vec4 v_tint;   // rgb いろ, a: ひかり
 void main(){
   vec3 m = a_pos * u_qh + u_qc;
   v_mp = m;
-  float hh = m.y / u_ah;
+  float hh = u_ah > 0. ? m.y / u_ah : 0.;
   // しなり（二次運動）：うえほど おくれて ついてくる
   vec2 l = vec2(m.x * i_b.x, -(m.y - u_ah * .5) * i_b.y);
   l.x += i_c.z * hh * hh * u_ah * abs(i_b.y);
@@ -173,7 +174,9 @@ void main(){
   int mi = int(a_mat + .5);
   v_mA = u_mA[mi]; v_mB = u_mB[mi]; v_mC = u_mC[mi]; v_mD = u_mD[mi];
   v_inst = vec4(i_b.w, i_c.x, i_d.x, i_d.y);
-  v_ws = abs(i_b.y) * (i_b.x < 0. ? -1. : 1.);
+  float tp = i_d.w;
+  v_tint = vec4(tp > .5 ? vec3(mod(tp, 256.), mod(floor(tp / 256.), 256.), floor(tp / 65536.)) / 255. : vec3(1.), i_d.z);
+  v_ws = abs(i_b.y) * (i_b.x * i_b.y < 0. ? -1. : 1.);
   if (u_shadowPass > .5) gl_Position = u_shMat * vec4(P, 1.);
   else gl_Position = u_proj * vec4(P, 1.);
 }`;
@@ -182,9 +185,11 @@ export const ITEM_FS = COMMON + `
 in vec3 v_P; in vec3 v_N; in vec3 v_mp; in vec4 v_col; in float v_thin;
 flat in vec4 v_mA; flat in vec4 v_mB; flat in vec4 v_mC; flat in vec4 v_mD;
 in vec4 v_inst; in float v_ws;
+flat in vec4 v_tint;
 uniform float u_pass;        // 0 ふつう 1 すける もの
 uniform sampler2D u_scene;   // うしろの けしき（くっせつ よう）
 uniform vec2 u_res;
+uniform float u_two;         // 1 = りょうめん（うごく メッシュ）
 out vec4 o_col;
 
 float patMix(int pat, vec3 p, float ps, float pk, out float glow){
@@ -232,12 +237,14 @@ void main(){
   else if (!clearShell) discard;
   vec3 N = normalize(v_N);
   float ws = abs(v_ws);
-  if (gl_FrontFacing != (v_ws > 0.)) N = -N;
   vec3 V = viewDir(v_P);
+  if (u_two > .5) { if (dot(N, V) < 0.) N = -N; }
+  else if (gl_FrontFacing != (v_ws > 0.)) N = -N;
   int pat = int(v_mA.a + .5), bump = int(v_mD.x + .5);
   float style = u_fx2.y;
   Mat m;
-  vec3 alb = pow(v_col.rgb, vec3(2.2));
+  vec3 vcol = v_col.rgb * v_tint.rgb;
+  vec3 alb = pow(vcol, vec3(2.2));
   float glow;
   float fwm = length(fwidth(v_mp)) + 1e-6;
   if (pat > 0) {
@@ -271,14 +278,15 @@ void main(){
     float F = .04 + .96 * pow(1. - ndv, 4.);
     vec3 R = reflect(-V, N);
     float sd = pow(max(dot(R, u_sunDir), 0.), 500.);
-    vec3 add = skyRefl(R, .02) * F * .9 + u_sunCol * sd * 5. * sh + pow(v_col.rgb, vec3(2.2)) * .05 * (u_zen + u_hor);
+    vec3 add = skyRefl(R, .02) * F * .9 + u_sunCol * sd * 5. * sh + pow(vcol, vec3(2.2)) * .05 * (u_zen + u_hor);
     o_col = vec4(add * alpha, 1.);
     return;
   }
   if (v_mD.w > .5) {
     // ガラス・みず：うしろを ゆがめて うつす
     vec2 uv = gl_FragCoord.xy / u_res;
-    vec3 back = texture(u_scene, uv + N.xy * vec2(-1., 1.) * .035 * (1. - ndv * .5)).rgb;
+    vec4 bk = texture(u_scene, uv + N.xy * vec2(-1., 1.) * .035 * (1. - ndv * .5));
+    vec3 back = mix((u_hor * .7 + u_zen * .3 + u_gnd * .4), bk.rgb, bk.a);
     float F = .04 + .96 * pow(1. - ndv, 4.);
     vec3 tint = mix(vec3(1.), alb * 1.6, .55);
     vec3 spec = skyRefl(reflect(-V, N), .02);
@@ -289,7 +297,7 @@ void main(){
     // まほうで すけて いる とき：ふちが すこし こく みえる
     alpha = clamp(alpha * (.75 + .9 * pow(1. - ndv, 2.)), 0., 1.);
   }
-  c += glow * m.emit * alb * 3.;
+  c += glow * m.emit * alb * 3. + alb * v_tint.a * 2.;
   c = fogged(c, v_P);
   o_col = vec4(c, alpha);
 }`;
@@ -299,6 +307,7 @@ export const SHADOW_FS = `#version 300 es
 precision highp float;
 in vec3 v_P; in vec4 v_inst;
 in vec3 v_N; in vec3 v_mp; in vec4 v_col; in float v_thin; in float v_ws;
+flat in vec4 v_tint;
 flat in vec4 v_mA; flat in vec4 v_mB; flat in vec4 v_mC; flat in vec4 v_mD;
 void main(){ if (v_inst.x < .25 || v_mD.w > .5) discard; if (v_inst.y < 1e8 && v_P.y > v_inst.y) discard; }`;
 
@@ -317,6 +326,8 @@ uniform vec4 u_env;     // x: じめんの しゅるい y: はいけい z: タ�
 uniform vec3 u_gA, u_gB, u_gC;   // じめんの いろ 3つ
 uniform vec3 u_bA, u_bB;         // はいけいの いろ
 uniform vec4 u_zr;      // zclip: a, b（z_clip = a*Z + b）, スケール S, -
+uniform vec4 u_decal;   // ゆかの めじるし: cx, cz, hw, hd
+uniform vec4 u_decal2;  // だえん?, こさ, まほうの ふち, かどの まるみ
 out vec4 o_col;
 
 // いろいろな おおきさの もようを、うつっている こまかさに あわせて かさねる
@@ -489,8 +500,22 @@ void main(){
     m.alb *= mix(1., .55, wet); m.rough = mix(m.rough, .07, wet); m.coat = max(m.coat, wet);
     vec3 V = viewDir(P);
     float sh = shadowAt(P, vec3(0., -1., 0.), gl_FragCoord.xy) * gobo(P);
-    c = lit(P, N, V, m, sh);
+    float dk = 0., edge = 0.;
+    if (u_decal2.y > 0.) {
+      vec2 q = (P.xz - u_decal.xy) / u_decal.zw;
+      float d;
+      if (u_decal2.x > .5) d = (length(q) - 1.) * min(u_decal.z, u_decal.w);
+      else { vec2 a = abs(P.xz - u_decal.xy) - u_decal.zw + u_decal2.w; d = length(max(a, 0.)) + min(max(a.x, a.y), 0.) - u_decal2.w; }
+      float aa = fw * 1.5;
+      dk = smoothstep(aa, -aa, d) * u_decal2.y;
+      float lw = max(fw * 2.2, u_fx2.w * .004);
+      float ang = atan(q.y, q.x) * 14. + u_fx.x * 1.5;
+      edge = smoothstep(lw, lw * .4, abs(d)) * u_decal2.z * (.55 + .45 * step(0., sin(ang * 2.)));
+    }
+    m.alb *= 1. - dk * .45;
+    c = lit(P, N, V, m, sh * (1. - dk * .5));
     c += caustic(P) * u_sunCol * m.alb * 1.2 * sh;
+    c += edge * (vec3(1., .95, .8) * 2.2 + u_sunCol * .4);
     c = fogged(c, P);
     // とおくは そらに とける
     if (D > 0.) {
@@ -563,7 +588,8 @@ float cocAt(vec2 uv){
   float Z;
   if (u_zr.z > .5) Z = (d - u_zr.y) / u_zr.x;
   else { float D = u_dof.w; Z = (d - u_zr.y) / (u_zr.x + d / D); }
-  float c = u_zr.z > .5 ? abs(Z) * u_dof.x : u_dof.x * abs(Z) / max(u_dof.w - Z, u_dof.w * .02);
+  Z -= u_zr.w;
+  float c = u_zr.z > .5 ? abs(Z) * u_dof.x : u_dof.x * abs(Z) / max(u_dof.w - Z - u_zr.w, u_dof.w * .02);
   c += abs(uv.y - u_dof.z) * u_dof.y;
   return clamp(c, 0., 1.);
 }
@@ -661,7 +687,8 @@ float cocAt(vec2 uv){
   float Z;
   if (u_zr.z > .5) Z = (d - u_zr.y) / u_zr.x;
   else { float D = u_dof.w; Z = (d - u_zr.y) / (u_zr.x + d / D); }
-  float c = u_zr.z > .5 ? abs(Z) * u_dof.x : u_dof.x * abs(Z) / max(u_dof.w - Z, u_dof.w * .02);
+  Z -= u_zr.w;
+  float c = u_zr.z > .5 ? abs(Z) * u_dof.x : u_dof.x * abs(Z) / max(u_dof.w - Z - u_zr.w, u_dof.w * .02);
   c += abs(uv.y - u_dof.z) * u_dof.y;
   return clamp(c, 0., 1.);
 }
@@ -690,3 +717,37 @@ export const COPY_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv; uniform sampler2D u_tex; out vec4 o_col;
 void main(){ o_col = texture(u_tex, v_uv); }`;
+
+// ---------------------------------------------------------------- かたまり（たくさんの なかまを 1まいの えで しきつめる）
+export const TILE_VS = COMMON + `
+layout(location=0) in vec3 a_pos;
+layout(location=1) in vec4 a_uv;    // uv（タイル数）, マスク uv
+layout(location=2) in vec4 a_par;   // とうめいど, マスクを つかう?, -, -
+uniform float u_shadowPass;
+out vec3 v_P; out vec4 v_uv; out vec4 v_par;
+void main(){
+  v_P = a_pos; v_uv = a_uv; v_par = a_par;
+  gl_Position = (u_shadowPass > .5 ? u_shMat : u_proj) * vec4(a_pos, 1.);
+}`;
+export const TILE_FS = COMMON + `
+in vec3 v_P; in vec4 v_uv; in vec4 v_par;
+uniform sampler2D u_tile;
+uniform sampler2D u_mask;
+uniform float u_shadowPass;
+uniform vec3 u_avg;
+out vec4 o_col;
+void main(){
+  if (v_par.y > .5 && texture(u_mask, v_uv.zw).r < .5) discard;
+  if (u_shadowPass > .5) { o_col = vec4(0.); return; }
+  vec4 t = texture(u_tile, v_uv.xy);
+  // とても ちいさい ときは へいきんの いろで ぬりつぶす
+  vec2 fwv = fwidth(v_uv.xy);
+  float tiny = smoothstep(.25, .6, max(fwv.x, fwv.y));
+  float a = mix(t.a, 1., tiny);
+  if (a < .4) discard;
+  vec3 c = mix(t.rgb / max(t.a, .05), u_avg, tiny * .85);
+  float sh = shadowAt(v_P, vec3(0., 0., 1.), gl_FragCoord.xy);
+  c *= mix(.6, 1., sh);
+  c = fogged(c, v_P);
+  o_col = vec4(c, v_par.x);
+}`;
