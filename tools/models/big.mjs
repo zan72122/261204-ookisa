@@ -84,17 +84,19 @@ const car = (() => {
   // タイヤハウス
   const well = S.mirrorZ(S.union(S.cyl(WXR, WY, 25, WXR, WY, 70, WR + 3.2), S.cyl(WXF, WY, 25, WXF, WY, 70, WR + 3.2)));
   // まどの あな（ふちを まるく えぐって、なかの ガラスを みせる）
-  const sideWin = (x, y) => max(cabP(x, y) + 4.8, y - 31.4, 2.6 - abs(x - 103), 1.5 - abs(x - 60 + (y - 20) * 0.25));
+  const sideWin = (x, y) => max(cabP(x, y) + 4.8, y - 31.4, 2.6 - abs(x - 103), 60.5 - (y - 20) * 0.22 - x);
   const trap = (hw0, hw1, y0, y1, r) => off2(S.poly2([-hw1 + r, y1 - r, hw1 - r, y1 - r, hw0 - r, y0 + r, -hw0 + r, y0 + r]), r);
   const frontWin = trap(cabHW(7.6) - 4.4, cabHW(31.6) - 4.6, 7.6, 31.6, 4);
-  const rearWin = trap(cabHW(8) - 4.6, cabHW(30.6) - 5, 8, 30.6, 4);
+  const rearWin = trap(cabHW(8) - 7.4, cabHW(30.6) - 7.6, 8, 30.6, 4);
   const winPrism = (x, y, z) => min(
     max(sideWin(x, y) + 2, 20 - abs(z)) - 2,
     max(frontWin(z, y), 131 - x),
     max(rearWin(z, y), x - 69));
-  // まどの ところだけ ぬりの かわを なだらかに へこませ、なかの ガラス（キャビンの しん）を のぞかせる
-  const dented = (x, y, z) => { const d = shell(x, y, z); return d > 6 || d < -8 ? d : d + 2.3 * smoothstep(0.5, -2.1, winPrism(x, y, z)); };
-  const body = S.ssub(1.2, dented, well);
+  // まどの ところだけ ぬりの かわを ゆるやかに へこませ、なかの ガラス（キャビンの しん）を のぞかせる。
+  // さかいめは ゴムの わく（くだ）で かくす
+  const TL = -1.3;
+  const dented = (x, y, z) => { const d = shell(x, y, z); return d > 6 || d < -8 ? d : d + 2.4 * smoothstep(0.9, -3.5, winPrism(x, y, z)); };
+  const body = S.ssub(2.6, dented, well);
   const glass = S.inter(S.round(cab, -1.25), S.plane(0, 1, 0, 34.5));
 
   // タイヤと ホイール
@@ -133,6 +135,54 @@ const car = (() => {
     seam([[161, 36.4], [186, 38.4], [205, 42.6]]),                                  // ボンネットの わき
   ];
 
+  // まどわくの ゴム（へこみの ふちを くっきり させる）
+  const contour = (f, cx, cy, level, n) => {
+    const o = [];
+    for (let i = 0; i <= n; i++) {
+      const a = i / n * 2 * PI, dx = cos(a), dy = sin(a);
+      let t0 = 0, t1 = 0.5;
+      while (t1 < 80 && f(cx + dx * t1, cy + dy * t1) < level) { t0 = t1; t1 += 0.5; }
+      for (let k = 0; k < 18; k++) { const m = (t0 + t1) / 2; if (f(cx + dx * m, cy + dy * m) < level) t0 = m; else t1 = m; }
+      o.push([cx + dx * t0, cy + dy * t0]);
+    }
+    return o;
+  };
+  const surfX = (y, z, xo, xi) => { let a = xi, b = xo; for (let i = 0; i < 26; i++) { const m = (a + b) / 2; if (body(m, y, z) < 0) a = m; else b = m; } return (a + b) / 2; };
+  const trims = [];
+  const TRAD = 1.05;
+  for (const [cx, cy] of [[126, 22], [82, 21]]) {
+    const c = contour(sideWin, cx, cy, TL, 44);
+    for (const sg of [1, -1]) trims.push({ name: 'wtrim', mat: 'trim', hiOnly: true, tube: { pts: c.map(([x, y]) => [x, y, sg * (zS(x, y) + 0.15)]), rad: TRAD, sides: 5, caps: false } });
+  }
+  const lift = ([x, y, z], h) => { const e = 0.3, gx = body(x + e, y, z) - body(x - e, y, z), gy = body(x, y + e, z) - body(x, y - e, z), gz = body(x, y, z + e) - body(x, y, z - e), l = hypot(gx, gy, gz) || 1; return [x + gx / l * h, y + gy / l * h, z + gz / l * h]; };
+  trims.push({ name: 'wtrim', mat: 'trim', hiOnly: true, tube: { pts: contour(frontWin, 0, 20, TL, 56).map(([z, y]) => lift([surfX(y, z, 230, 131), y, z], 0.3)), rad: TRAD, sides: 5, caps: false } });
+  trims.push({ name: 'wtrim', mat: 'trim', hiOnly: true, tube: { pts: contour(rearWin, 0, 20, TL, 56).map(([z, y]) => lift([surfX(y, z, -10, 69), y, z], 0.3)), rad: TRAD, sides: 5, caps: false } });
+  // ピラー（まどと まどの あいだの ほそい はしら）を くだで なめらかに
+  const pillars = [];
+  for (const front of [1, 0]) {
+    const pts = [], PR = front ? 2.1 : 2.6;
+    for (let y = front ? 12.5 : 13; y <= (front ? 32.5 : 31) + 1e-6; y += 1.5) {
+      let a = 100, b = front ? 200 : 15;
+      for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (shell(m, y, 0) < 0) a = m; else b = m; }
+      const sx = front ? 1 : -1, x0 = a - sx * 10, z0 = cabHW(y) - 10;
+      let t0 = 0, t1 = 22;
+      for (let i = 0; i < 24; i++) { const m = (t0 + t1) / 2; if (shell(x0 + sx * m * 0.7071, y, z0 + m * 0.7071) < 0) t0 = m; else t1 = m; }
+      const t = t0 - PR + 0.5;
+      pts.push([x0 + sx * t * 0.7071, y, z0 + t * 0.7071]);
+    }
+    const rr = pts.map((_, i) => PR * (0.55 + 0.45 * smoothstep(0, 2, min(i, pts.length - 1 - i))));
+    for (const sg of [1, -1]) pillars.push({ name: 'pillar', mat: 'paint', hiOnly: true, tube: { pts: pts.map(([x, y, z]) => [x, y, sg * z]), rad: rr, sides: 7 } });
+  }
+  // ホイールの ふちの わ（くっきり まるく）
+  const rims = [];
+  for (const wx of [WXR, WXF]) for (const sg of [1, -1]) rims.push({ name: 'rim', mat: 'hub', tube: { pts: arcPts(wx, WY, 10.5, 0, 360, 32).map(([x, y]) => [x, y, sg * 43.9]), rad: 0.95, sides: 6, caps: false } });
+  // タイヤハウスの ふち（まるめた へり）
+  const lips = [];
+  for (const wx of [WXR, WXF]) for (const sg of [1, -1]) {
+    const pts = arcPts(wx, WY, WR + 4.1, 167, 373, 30).map(([x, y]) => [x, y, sg * (surfZ(shell, x, y) - 1.0)]);
+    lips.push({ name: 'lip', mat: 'paint', tube: { pts, rad: pts.map((_, i) => 0.7 + smoothstep(0, 3, min(i, 30 - i))), sides: 6 } });
+  }
+
   const RED = '#b3121c';
   return {
     id: 'car', depth: 90, res: { hi: 116, lo: 44 }, aoR: 0.55,
@@ -141,7 +191,7 @@ const car = (() => {
       glass: { col: '#131b20', rough: 0.05, coat: 1 },
       rubber: { col: '#1a1a1c', rough: 0.9, bump: 'fine', bs: 1.2, bk: 0.5 },
       hub: { col: '#c9ccd0', rough: 0.28, metal: 1 },
-      lamp: { col: '#f3f1e4', rough: 0.08, coat: 1, emit: 0.12 },
+      lamp: { col: '#eef0ee', rough: 0.16, metal: 1, coat: 1, emit: 0.1 },
       tail: { col: '#a30c14', rough: 0.14, coat: 1, sss: 0.3, emit: 0.1 },
       trim: { col: '#1c1d20', rough: 0.55 },
       seam: { col: '#3a0a0d', rough: 0.6 },
@@ -164,6 +214,10 @@ const car = (() => {
       { name: 'grille', mat: 'trim', sdf: grille, res: 1.3 },
       { name: 'mirror', mat: 'paint', sdf: mirror, res: 2 },
       { name: 'handles', mat: 'hub', sdf: handles, res: 2, hiOnly: true },
+      ...rims,
+      ...lips,
+      ...pillars,
+      ...trims,
       ...seams,
     ],
   };
@@ -556,8 +610,6 @@ const dome = (() => {
     const r = hypot(x - CX, z);
     return (d - AMP * Math.pow(quilt(x, z), 0.55) * smoothstep(183, 166, r)) * 0.9;
   };
-  // ぐるりと ならべる
-  const repAng = (f, n, a0 = 0) => { const st = 2 * PI / n; return (x, y, z) => { const a = atan2(z, x - CX) - a0, r = hypot(x - CX, z), a2 = a - st * Math.round(a / st); return f(CX + r * cos(a2), y, r * sin(a2)); }; };
   const NG = 40;
   const gates = S.lathe(CX, 0, S.rect2(R2 - 2.2, 93.3, 3.1, 6.6, 0.7));       // 1かいの ガラス（ぐるり）
   const band = S.lathe(CX, 0, S.rect2(R1 - 2.2, 69, 3.1, 4.6, 0.7));        // 2かいの まどの おび
@@ -760,9 +812,9 @@ const fuji = (() => {
   const ESN = gz((x, z) => { const g = -RG(x, z) * 0.5 - 0.1; return g > 0 ? ES(x, z) + min(1.5, g) : min(ES(x, z), ER0(x, z)) + max(-3, g); });
   const KS = slopeK(ESN);
   // いわ：ゆきの したは すこし さげる。すその はしは ゆるい どてに して じめんへ
-  const ER = gz((x, z) => { const e = ER0(x, z) - 10 * smoothstep(3, 12, -RG(x, z)), b = max(-3, EDGE(x, z)) * 3, k = 4, h = max(k - abs(e - b), 0) / k; return min(e, b) - h * h * k * 0.25; });
+  const ER = gz((x, z) => { const e = ER0(x, z) - 10 * smoothstep(3, 12, -RG(x, z)), b = max(-3, EDGE(x, z)) * 2.4, k = 4, h = max(k - abs(e - b), 0) / k; return min(e, b) - h * h * k * 0.25; });
   const KR = slopeK(ER);
-  const mount = (x, y, z) => max(((GY - y) - ER(x, z)) * KR(x, z), y - GY);
+  const mount = (x, y, z) => { const a = ((GY - y) - ER(x, z)) * KR(x, z), b = y - GY, k = 3.2, h = max(k - abs(a - b), 0) / k; return max(a, b) + h * h * k * 0.25; };
   // ゆき：やまの うえ はんぶんを まるごと（さかいめの そとは いわの したに かくれる）
   const snow = (x, y, z) => max(((GY - y) - ESN(x, z)) * KS(x, z), y - (GY - 58));
 

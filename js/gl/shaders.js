@@ -86,6 +86,7 @@ float caustic(vec3 P){
 
 struct Mat { vec3 alb; float rough; float metal; float sheen; float sss; float coat; float ao; float thin; float emit; };
 
+float g_rim = 1.;      // りんかくの ひかり（じめんでは 0 に する）
 float D_GGX(float ndh, float a){ float a2 = a * a; float d = ndh * ndh * (a2 - 1.) + 1.; return a2 / (d * d); }
 float V_Sm(float ndv, float ndl, float a){ float k = a * .5 + .02; return .25 / ((ndv * (1. - k) + k) * (ndl * (1. - k) + k)); }
 
@@ -98,7 +99,7 @@ vec3 lit(vec3 P, vec3 N, vec3 V, Mat m, float sh){
   float shd = mix(sh, 1., m.sss * .2);
   vec3 f0 = mix(vec3(.04), m.alb, m.metal);
   float a = max(m.rough * m.rough, .004);
-  vec3 F = f0 + (1. - f0) * pow(1. - vdh, 5.);
+  vec3 F = f0 + (max(vec3(1. - m.rough * 1.1), f0) - f0) * pow(1. - vdh, 5.);   // ざらざらな めんは すれすれでも ぎらつかない
   vec3 sun = u_sunCol * shd;
   vec3 c = m.alb * (1. - m.metal) * dif * sun;
   c += min(D_GGX(ndh, a) * V_Sm(ndv, nl, a), 60.) * F * nl * sun;
@@ -123,7 +124,7 @@ vec3 lit(vec3 P, vec3 N, vec3 V, Mat m, float sh){
   c += env * Fe * so * mix(1., .35, m.rough);
   c += skyRefl(R, .03) * (.04 + .96 * pow(1. - ndv, 5.)) * m.coat * so;
   // りんかくの ひかり
-  c += u_fx2.z * fz * u_sunCol * clamp(dot(-V, L) * .5 + .6, 0., 1.) * mix(sh, 1., .5) * (.4 + .6 * m.ao);
+  c += g_rim * u_fx2.z * fz * u_sunCol * clamp(dot(-V, L) * .5 + .6, 0., 1.) * mix(sh, 1., .5) * (.4 + .6 * m.ao);
   c += m.alb * m.emit;
   return c;
 }
@@ -266,10 +267,10 @@ void main(){
   else if (tx == 3) {
     float g = fbm2(v_mp * 1.3);
     alb *= 1. - .25 * ta * g * txf; m.rough = mix(m.rough, 1., .5 * ta); m.coat *= 1. - .75 * ta; bk *= 1. + .8 * ta;
-    N = bumpN(N, v_P, fbm2(v_mp * .8 + 4.), .8 * ta * ws * txf);
+    N = bumpN(N, v_P, fbm2(v_mp * .8 + 4.), .42 * ta * ws * txf);
   } else if (tx == 4) {
     if (m.metal < .5 && !glass) {
-      float fk = (.2 + .8 * smoothstep(.1, .3, m.sheen)) * ta;        // ぬの・け の そざいほど つよく
+      float fk = (.05 + .95 * smoothstep(.1, .3, m.sheen)) * ta;        // ぬの・け の そざいほど つよく
       m.sheen = max(m.sheen, .6 * fk); m.rough = max(m.rough, mix(m.rough, .72, fk)); m.coat *= 1. - .7 * fk;
       float f = vnoise(vec3(v_mp.x * 2.6, v_mp.y * .45, v_mp.z * 2.6)) * .6 + vnoise(v_mp * 5.) * .4;
       N = bumpN(N, v_P, f, .9 * fk * ws * txf);
@@ -277,9 +278,10 @@ void main(){
     }
   } else if (tx == 6) {
     float up = clamp(-N.y * .5 + .5, 0., 1.);
-    float d = smoothstep(.3, .85, up * .75 + fbm2(v_mp * .13) * .5) * ta;
-    alb = mix(alb, vec3(.72, .68, .6) * (.6 + .6 * dot(alb, vec3(.33))), d * .65);
-    m.rough = mix(m.rough, 1., .7 * ta); m.coat *= 1. - ta; m.metal *= 1. - .5 * d; m.sheen += .3 * ta;
+    float d = smoothstep(.55, .95, up * .8 + fbm2(v_mp * .13) * .45) * ta;
+    alb = mix(alb, vec3(.72, .68, .6) * (.6 + .6 * dot(alb, vec3(.33))), d * .55);
+    alb = mix(alb, vec3(dot(alb, vec3(.33))) * 1.05 + .02, .12 * ta);
+    m.rough = mix(m.rough, 1., .6 * ta); m.coat *= 1. - .85 * ta; m.metal *= 1. - .5 * d; m.sheen += .22 * ta;
   } else if (tx == 7) {
     if (m.metal > .5) { m.rough *= mix(1., .5, ta); N = bumpN(N, v_P, vnoise(vec3(v_mp.x * .04, v_mp.y * 5., v_mp.z * 5.)), .12 * ta * ws * txf); }
     else m.coat = max(m.coat, .45 * ta * (1. - m.rough));
@@ -287,7 +289,7 @@ void main(){
     float dirt = fbm3(v_mp * .09 + 3.), cav = 1. - m.ao;
     float k = clamp(smoothstep(.42, .72, dirt) * .55 + cav * 1.3, 0., 1.) * ta;
     alb = mix(alb, alb * vec3(.5, .42, .33) + vec3(.02, .015, .01), k);
-    alb = mix(alb, vec3(dot(alb, vec3(.3, .5, .2))), .28 * ta);
+    alb = mix(alb, vec3(dot(alb, vec3(.3, .5, .2))), .2 * ta);
     if (m.metal > .5) { float rust = smoothstep(.58, .78, fbm3(v_mp * .17 + 11.) + cav * .6) * ta; alb = mix(alb, vec3(.3, .12, .045), rust); m.metal *= 1. - rust; m.rough = mix(m.rough, .92, rust); }
     m.rough = clamp(m.rough + .22 * k + .08 * ta, 0., 1.); m.coat *= 1. - .8 * ta;
     N = bumpN(N, v_P, dirt, .35 * ta * ws * txf);
@@ -306,7 +308,7 @@ void main(){
   m.alb = alb;
   float sh = shadowAt(v_P, N, gl_FragCoord.xy) * gobo(v_P);
   vec3 c = lit(v_P, N, V, m, sh);
-  c += caustic(v_P) * u_sunCol * alb * .8 * sh;
+  c += caustic(v_P) * u_sunCol * alb * .5 * sh;
   float ndv = max(dot(N, V), 0.);
   if (clearShell) {
     // うすい ガラス・とうめいな かべ：うつりこみ と ハイライト だけ を たす
@@ -443,7 +445,7 @@ G ground(vec2 p, float fw, int kind){
     float vis = smoothstep(.8, 2.5, w * .04 / fw);
     vec3 c = mix(u_gA, u_gB, id * .6 + mid * .4);
     c = mix(mix(c, u_gC, .5), c, mix(1., line, vis));
-    g.alb = c; g.rough = mix(.5, .18, line); g.h = line * 1.2 * vis; g.coat = .5 * line;
+    g.alb = c; g.rough = mix(.62, .44, line); g.h = line * 1.2 * vis; g.coat = .16 * line;
   } else if (kind == 7) {
     // ゆき・こな
     vec3 c = mix(u_gA, u_gB, smoothstep(.3, .7, mid * .5 + big * .5));
@@ -493,6 +495,7 @@ void main(){
     float Z = -w.y / u_shear.y;
     P = vec3(w.x + u_shear.x * Z, 0., Z); hit = true;
   }
+  g_rim = 0.;
   int back = int(u_env.y + .5);
   vec3 c; float zc = .9999999;
   // へやの かべ（うしろ）
@@ -562,7 +565,7 @@ void main(){
     }
     m.alb *= 1. - dk * .45;
     c = lit(P, N, V, m, sh * (1. - dk * .5));
-    c += caustic(P) * u_sunCol * m.alb * 1.2 * sh;
+    c += caustic(P) * u_sunCol * m.alb * .55 * sh;
     c += edge * (vec3(1., .95, .8) * 2.2 + u_sunCol * .4);
     c = fogged(c, P);
     // とおくは そらに とける
@@ -669,7 +672,12 @@ void main(){
   // にじみ（ブルーム）
   vec3 bl = texture(u_blur, uv).rgb;
   c += max(bl - 1.1, 0.) * u_g5.y;
-  if (u_shaftC.a > 0.) c += texture(u_shaft, uv).r * u_shaftC.rgb;
+  if (u_shaftC.a > 0.) {
+    // 4ぶんの1 の おおきさで つくった ものを なめらかに ひきのばす
+    vec2 tx = u_res.zw * 4.;
+    float sh = texture(u_shaft, uv).r * .4 + (texture(u_shaft, uv + tx * vec2(.7, .3)).r + texture(u_shaft, uv + tx * vec2(-.3, .7)).r + texture(u_shaft, uv + tx * vec2(-.7, -.3)).r + texture(u_shaft, uv + tx * vec2(.3, -.7)).r) * .15;
+    c += sh * u_shaftC.rgb;
+  }
   c *= u_g1.x;
   // いろおんど
   c *= mix(vec3(1.), vec3(1.12, 1., .86), u_g1.w);
@@ -803,26 +811,70 @@ void main(){
   o_col = vec4(c, v_par.x);
 }`;
 
-// ひかりの すじ（たいせきこう）：たいようへ むかって そらが みえる わりあいを たしあわせる
+// ひかりの すじ（たいせきこう）：めから のびる せんの うえで「ひかりが とどいて いるか」を しらべて たしあわせる
 export const SHAFT_FS = `#version 300 es
 precision highp float;
+precision highp sampler2DShadow;
 in vec2 v_uv;
 uniform sampler2D u_depth;
-uniform vec4 u_sun;      // たいようの いち(uv), -, -
+uniform sampler2DShadow u_shTex;
+uniform mat4 u_shMat;
+uniform vec3 u_sunDir;
+uniform vec4 u_eye;      // xyz: め（w=1）／ へいこうの ときは むき（w=0）
+uniform vec4 u_cam;      // cam.x, cam.y, 1/z, D
+uniform vec4 u_view;     // vw, vh, ox, oy
+uniform vec4 u_zr;       // za, zb, Hv, じかん
+uniform vec4 u_p;        // すじの ふとさ, タネ, かげの バイアス, -
 out vec4 o_col;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float hash13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
+float vnoise(vec3 p){
+  vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(mix(hash13(i), hash13(i + vec3(1,0,0)), f.x), mix(hash13(i + vec3(0,1,0)), hash13(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash13(i + vec3(0,0,1)), hash13(i + vec3(1,0,1)), f.x), mix(hash13(i + vec3(0,1,1)), hash13(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
 void main(){
-  vec2 d = u_sun.xy - v_uv;
-  float L = length(d);
-  const int N = 22;
-  float j = hash12(gl_FragCoord.xy), acc = 0., w = 1., ws = 0.;
+  vec2 px = vec2(v_uv.x, 1. - v_uv.y) * u_view.xy;
+  vec2 w = (px - u_view.xy * .5 - u_view.zw) * u_cam.z + u_cam.xy;
+  float D = u_cam.w, Hv = u_zr.z;
+  float nd = texture(u_depth, v_uv).r * 2. - 1.;
+  vec3 A, B, dirV;
+  if (D > 0.) {
+    float Z = (nd - u_zr.y) / (u_zr.x + nd / D);
+    Z = clamp(Z, -Hv * 5., D * .7);
+    vec3 E = u_eye.xyz;
+    vec3 d = vec3(w, 0.) - E;
+    A = E + d * .4; B = E + d * ((D - Z) / D);
+    dirV = normalize(d);
+  } else {
+    float Z = clamp((nd - u_zr.y) / u_zr.x, -Hv * 5., Hv * 3.);
+    vec3 dz = normalize(u_eye.xyz);              // め への むき
+    vec3 P0 = vec3(w, 0.);
+    float tA = Hv * 2.5, tB = (Z) / dz.z;
+    A = P0 + dz * tA; B = P0 + dz * tB;
+    dirV = -dz;
+  }
+  const int N = 20;
+  float j = hash12(gl_FragCoord.xy + u_zr.w);
+  float acc = 0.;
+  float ly = max(-u_sunDir.y, .15);
   for (int i = 0; i < N; i++) {
     float t = (float(i) + j) / float(N);
-    vec2 uv = v_uv + d * t * .95;
-    float v = (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) ? .7 : step(.9999995, texture(u_depth, uv).r);
-    acc += v * w; ws += w; w *= .96;
+    vec3 P = mix(A, B, t);
+    if (P.y > 0.) continue;
+    vec4 sp = u_shMat * vec4(P, 1.);
+    vec3 sc = sp.xyz * .5 + .5;
+    float lit = 1.;
+    if (sc.x > 0. && sc.x < 1. && sc.y > 0. && sc.y < 1. && sc.z > 0. && sc.z < 1.) lit = texture(u_shTex, vec3(sc.xy, sc.z - u_p.z));
+    // そらの どこかで ひかりが さえぎられて「すじ」に なる
+    // ひかりの「いた」：おくゆき（z）には ほとんど かわらない ので、がめんでは ななめの おびに みえる
+    vec2 q = (P.xz + P.y * u_sunDir.xz / ly) / (Hv * u_p.x);
+    float beam = smoothstep(.4, .68, vnoise(vec3(q.x * 2.2, q.y * .12, u_p.y + u_zr.w * .02)) * .7 + vnoise(vec3(q.x * 6.3, q.y * .3, u_p.y + 7.)) * .3);
+    float hfade = exp(P.y / (Hv * 2.5)) ;        // たかい ところほど うすい（P.y は うえが マイナス）
+    acc += lit * (.06 + .94 * beam * beam) * mix(.5, 1., hfade);
   }
-  acc /= ws;
-  float here = step(.9999995, texture(u_depth, v_uv).r);
-  o_col = vec4(vec3(acc * exp(-L * 1.5) * mix(1., .55, here)), 1.);
+  acc /= float(N);
+  float g = max(dot(dirV, u_sunDir), 0.);
+  float phase = .35 + 1.5 * pow(g, 3.) + .25 * (1. - g);
+  o_col = vec4(vec3(acc * phase), 1.);
 }`;

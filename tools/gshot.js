@@ -9,12 +9,13 @@ const { chromium } = require('playwright');
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const files = [];
   for (const sp of specs) {
-    const [a, bb, m, seed = 7] = sp.split(',');
+    const [sp0, spq = ''] = sp.split('@');
+    const [a, bb, m, seed = 7] = sp0.split(',');
     const p = await b.newPage({ viewport: { width: +opt.w, height: +opt.h }, deviceScaleFactor: +opt.dpr });
     let errs = 0;
     p.on('console', (msg) => { if (msg.type() === 'error' && !/GPU stall/.test(msg.text())) { if (errs++ < 6) console.log('  [console]', msg.text().slice(0, 1500)); } });
     p.on('pageerror', (e) => { if (errs++ < 6) console.log('  [pageerror]', e.message, (e.stack || '').split('\n').slice(1, 4).join(' | ')); });
-    const base = `http://localhost:8765/index.html?gl=1&paused=1&mute=1&quiet=1&nodemo=1${opt.assets ? '&assets=' + opt.assets : ''}${opt.q ? '&' + opt.q : ''}`;
+    const base = `http://localhost:8765/index.html?paused=1&mute=1&quiet=1&nodemo=1${opt.assets ? '&assets=' + opt.assets : ''}${opt.q ? '&' + opt.q : ''}${spq ? '&' + spq : ''}`;
     const scene = a !== 'title' && a !== 'shelf';
     await p.goto(base + (scene ? `&skip=1&a=${a}&b=${bb}&m=${m}&seed=${seed}` : a === 'shelf' ? '&skip=1' : ''));
     try { await p.waitForFunction('window.__g && __g.glReady && (__g.state === "title" || __g.state === "play")', null, { timeout: 30000 }); } catch (e) { console.log('  not ready'); }
@@ -30,7 +31,7 @@ const { chromium } = require('playwright');
       // こまかい メッシュ と アイコンが そろうまで なんどか かく
       for (let k = 0; k < 4; k++) { await p.evaluate(() => { __g.drawFrame(); }); await p.waitForTimeout(160); }
       for (let k = 0; k < 12; k++) { const left = await p.evaluate(() => { __g.drawFrame(); return __g.iconsLeft || 0; }); if (!left || !/shelf|title/.test(a)) break; }
-      const f = `${out}_${scene ? `${a}_${bb}_${m}` : a}_${tag}.png`;
+      const f = `${out}_${scene ? `${a}_${bb}_${m}` : a}${spq ? '_' + spq.replace(/[^0-9a-z]+/gi, '-') : ''}_${tag}.png`;
       await p.screenshot({ path: f }); files.push(f);
     };
     if (!scene) {

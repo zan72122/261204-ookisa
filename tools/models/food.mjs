@@ -144,7 +144,7 @@ const pudding = (() => {
 })();
 
 // ============================================================ アイス（はこ 70×160）
-const icecream = (() => {
+const [icecream, cone] = (() => {
   const cx = 35;
   // コーン：さきを したに した えんすい。ワッフルの こうしは ひらいた おうぎがた の うえで しかくく ならぶ
   const K = 0.2695, YA = 163.4, CA = 0.9655, SA = 0.2602;      // かたむき、ちょうてんの y、cos / sin
@@ -185,28 +185,31 @@ const icecream = (() => {
     const n = S.fbm(x * 0.07, y * 0.07, z * 0.07, 3);
     return S.mix('#f0a0b2', '#f8c4cd', S.sstep(0.35, 0.75, n) * 0.6);
   };
-  return {
-    id: 'icecream', depth: 70, res: { hi: 132, lo: 44 },
-    mats: {
-      cone: { col: '#d79a4f', rough: 0.78, sss: 0.15, bump: 'fine', bs: 0.9, bk: 0.55 },
-      ice: { col: '#f0a0b2', rough: 0.62, sss: 0.5, coat: 0.1, bump: 'stone', bs: 3.2, bk: 0.4 },
-      melt: { col: '#f0a0b2', rough: 0.15, sss: 0.5, coat: 1 },
-    },
-    parts: [
-      {
-        name: 'cone', mat: 'cone', sdf: cone,
-        color: (x, y, z) => {
-          const r = ridge(x, y, z) * S.sstep(155, 143, y);
-          const n = S.fbm(x * 0.1 + 2, y * 0.1, z * 0.1 + 6, 3);
-          let c = S.mix('#b87330', '#e6b267', r);                            // くぼみは こく、うねは あかるく
-          c = S.mix(c, '#a5632a', S.sstep(0.5, 0.8, n) * 0.45);              // やきむら
-          return S.mix(c, '#c98a44', S.sstep(150, 158, y) * 0.6);
-        },
-      },
-      { name: 'scoop', mat: 'ice', sdf: scoop, color: pink },
-      { name: 'melt', mat: 'melt', sdf: melt, color: (x, y, z) => S.mix('#f0a0b2', '#f4b3c0', S.sstep(64, 80, y)) },
-    ],
+  const mats = {
+    cone: { col: '#d79a4f', rough: 0.78, sss: 0.15, bump: 'fine', bs: 0.9, bk: 0.55 },
+    ice: { col: '#f0a0b2', rough: 0.62, sss: 0.5, coat: 0.1, bump: 'stone', bs: 3.2, bk: 0.4 },
+    melt: { col: '#f0a0b2', rough: 0.15, sss: 0.5, coat: 1 },
   };
+  const conePart = {
+    name: 'cone', mat: 'cone', sdf: cone,
+    color: (x, y, z) => {
+      const r = ridge(x, y, z) * S.sstep(155, 143, y);
+      const n = S.fbm(x * 0.1 + 2, y * 0.1, z * 0.1 + 6, 3);
+      let c = S.mix('#b87330', '#e6b267', r);                            // くぼみは こく、うねは あかるく
+      c = S.mix(c, '#a5632a', S.sstep(0.5, 0.8, n) * 0.45);              // やきむら
+      return S.mix(c, '#c98a44', S.sstep(150, 158, y) * 0.6);
+    },
+  };
+  const meltPart = { name: 'melt', mat: 'melt', sdf: melt, color: (x, y, z) => S.mix('#f0a0b2', '#f4b3c0', S.sstep(64, 80, y)) };
+  // とけた あと：コーンと、ふちに のこった とけた アイスだけ
+  const pool = S.blend(2.5, melt, S.ellipsoid(cx, 65.5, 0, 25.5, 3.4, 25.5));
+  return [{
+    id: 'icecream', depth: 70, res: { hi: 132, lo: 44 }, mats,
+    parts: [conePart, { name: 'scoop', mat: 'ice', sdf: scoop, color: pink }, meltPart],
+  }, {
+    id: 'cone', depth: 70, fit: false, box: { aw: 70, ah: 160 }, res: { hi: 132, lo: 44 }, mats: { cone: mats.cone, melt: mats.melt },
+    parts: [conePart, { ...meltPart, sdf: pool }],
+  }];
 })();
 
 // ============================================================ コップの みず（はこ 70×100、なか x7..63 y16..91）
@@ -389,4 +392,4 @@ const lump = (() => {
   };
 })();
 
-export default [apple, pudding, icecream, cup, bucket, bathtub, pool, lump];
+export default [apple, pudding, icecream, cone, cup, bucket, bathtub, pool, lump];

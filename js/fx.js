@@ -168,9 +168,9 @@ export class Fx {
           // きらめき：レンズに はいった ひかり
           const tw = Math.sin(k * Math.PI);
           c.globalCompositeOperation = 'lighter';
-          c.globalAlpha = tw * 0.9;
-          put(c, spr('glint'), x, y, Math.max(7, s * (2.2 + tw * 2.2)), o.rot * 0.25);
-          if (s > 3) { c.globalAlpha = tw * 0.22; put(c, sprTint('bokeh', o.col), x, y, s * 2.4, 0); }
+          c.globalAlpha = tw * 0.8;
+          put(c, spr('glint'), x, y, clamp(s * (1.5 + tw * 1.5), 6, 46), o.rot * 0.25);
+          if (s > 3) { c.globalAlpha = tw * 0.16; put(c, sprTint('bokeh', o.col), x, y, clamp(s * 1.6, 4, 30), 0); }
           c.globalCompositeOperation = 'source-over';
           break;
         }

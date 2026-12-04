@@ -1,19 +1,18 @@
 // おおきさ くらべ — メイン
 import { ITEMS, ITEM } from './items.js';
-import { setDpr, drawIcon, setGL, pumpIcons } from './sprites.js';
+import { setGL, pumpIcons } from './sprites.js';
 import { Fx } from './fx.js';
 import { UI, FONT } from './ui.js';
 import { Show, roundRect } from './show.js';
 import './real.js';
-import { drawBg } from './bg.js';
 import { unlock, sfx, say, setMuted, isMuted } from './audio.js';
 import { Co, clamp, lerp, TAU } from './util.js';
 import { Renderer } from './gl/renderer.js';
 import { ICON_LOOK, TITLE_LOOK, lookForShow, motionForShow, tickLook } from './style.js';
 import './show_gl.js';
+import { spr, put } from './fx_sprites.js';
 
 const Q = new URLSearchParams(location.search);
-const GL = Q.get('gl') === '1';      // 3D（WebGL）で かく
 
 class Camera {
   constructor() {
@@ -84,24 +83,18 @@ function resize() {
   g.vw = vw; g.vh = vh; g.dpr = dpr;
   cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
   g.cam.vw = vw; g.cam.vh = vh;
-  setDpr(dpr);
   if (g.ui) g.ui.layout();
 }
-// ---- 3D ----
-if (GL) {
-  const glcv = document.getElementById('gl');
-  glcv.style.display = 'block';
-  document.body.style.background = '#1c2230';
-  try {
-    g.R = new Renderer(glcv);
-    g.rscale = +(Q.get('rs') || 1);
-    g.R.load(Q.get('assets') || 'assets/').then(() => {
-      setGL(g.R, ICON_LOOK);
-      g.glReady = true;
-      if (g.wantBegin) { g.wantBegin = false; begin(); }
-    }).catch((e) => { g.glError = String(e); console.error(e); });
-  } catch (e) { g.glError = String(e); console.error(e); }
-}
+// ---- 3D（WebGL2）----
+try {
+  g.R = new Renderer(document.getElementById('gl'));
+  g.rscale = +(Q.get('rs') || 1);
+  g.R.load(Q.get('assets') || 'assets/').then(() => {
+    setGL(g.R, ICON_LOOK);
+    g.glReady = true;
+    if (g.wantBegin) { g.wantBegin = false; begin(); }
+  }).catch((e) => { g.glError = String(e); console.error(e); });
+} catch (e) { g.glError = String(e); console.error(e); }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 resize();
@@ -123,7 +116,7 @@ g.startShow = function (a, b, mode, opts) {
   const seed = Q.get('seed') ? +Q.get('seed') : (Math.random() * 1e9) | 0;
   g.lastPair = [a, b];
   g.show = new Show(g, a, b, mode || autoMode(a, b), seed, opts);
-  if (GL) { g.look = lookForShow(g.show); g.look.cam.zf = g.show.nearDepth(g.R); g.show.motion = motionForShow(g.show); g.R.lookId++; }
+  g.look = lookForShow(g.show); g.look.cam.zf = g.show.nearDepth(g.R); g.show.motion = motionForShow(g.show); g.R.lookId++;
   g.ui.shelfT = 0;
 };
 
@@ -209,7 +202,7 @@ function* hint() {
 }
 
 function begin() {
-  if (GL && !g.glReady) { g.wantBegin = true; return; }
+  if (!g.glReady) { g.wantBegin = true; return; }
   unlock();
   g.state = 'play';
   g.ui.shelfT = 1; g.ui.shelf = 0;
@@ -290,7 +283,7 @@ function update(dt) {
   g.co.update(dt);
   if (g.show) g.show.update(dt);
   g.fx.update(dt);
-  if (GL) { if (g.show && g.look) tickLook(g.look, g.cam, g.t); else { g.cam.ax = 0; g.cam.ay = 0; } }
+  if (g.show && g.look) tickLook(g.look, g.cam, g.t); else { g.cam.ax = 0; g.cam.ay = 0; }
   g.cam.update(dt);
   g.ui.update(dt);
   // おわったら たなを だす
@@ -309,45 +302,25 @@ function update(dt) {
   }
 }
 
-function drawTitle() {
-  const { vw, vh, t } = g;
-  const ids = ['cat', 'girl', 'elephant', 'giraffe', 'tower'];
-  const hs = [0.1, 0.2, 0.3, 0.44, 0.66];
-  let x = vw * 0.12;
-  ids.forEach((id, i) => {
-    const it = ITEM[id];
-    if (!it) return;
-    const h = vh * hs[i], w = h * it.aw / it.ah;
-    const bob = Math.abs(Math.sin(t * 2.2 + i * 0.9)) * vh * 0.018;
-    drawIcon(c, it, x + w / 2, vh * 0.86 - h / 2 - bob, Math.max(w, h), 'happy', Math.sin(t * 2.2 + i) * 0.03);
-    x += w + vw * 0.035;
-  });
-  c.save();
-  c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.font = `900 ${Math.round(vh * 0.085)}px ${FONT}`;
-  c.lineWidth = 12; c.strokeStyle = '#ffffff'; c.lineJoin = 'round'; c.fillStyle = '#ff5d8f';
-  c.strokeText('おおきさ くらべ', vw * 0.36, vh * 0.16); c.fillText('おおきさ くらべ', vw * 0.36, vh * 0.16);
-  // スタート ボタン
-  const s = 1 + Math.sin(t * 4) * 0.06, r = vh * 0.13;
-  c.translate(vw * 0.36, vh * 0.45); c.scale(s, s);
-  c.fillStyle = '#ffd84a'; c.strokeStyle = '#ffffff'; c.lineWidth = 10;
-  c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill(); c.stroke();
-  c.fillStyle = '#ffffff'; c.strokeStyle = '#d48f00'; c.lineWidth = 6;
-  c.beginPath(); c.moveTo(-r * 0.28, -r * 0.42); c.lineTo(r * 0.5, 0); c.lineTo(-r * 0.28, r * 0.42); c.closePath(); c.fill(); c.stroke();
-  c.restore();
-}
-
 function drawRotate() {
-  // たてむきの ときは「よこに してね」の え
+  // たてむきの ときは「よこに してね」の え（かたむく タブレット）
   const { vw, vh, t } = g;
-  c.fillStyle = 'rgba(143,211,255,0.96)'; c.fillRect(0, 0, vw, vh);
+  c.fillStyle = 'rgba(24,30,44,0.94)'; c.fillRect(0, 0, vw, vh);
   c.save();
   c.translate(vw / 2, vh / 2);
   const k = (Math.sin(t * 2) + 1) / 2;
   c.rotate(-Math.PI / 2 * (k * k * (3 - 2 * k)));
-  c.fillStyle = '#ffffff'; c.strokeStyle = '#5a3d2b'; c.lineWidth = 6;
-  roundRect(c, -60, -85, 120, 170, 16); c.fill(); c.stroke();
-  c.fillStyle = '#bfe6ff'; roundRect(c, -48, -70, 96, 140, 8); c.fill();
+  c.shadowColor = 'rgba(0,0,0,0.5)'; c.shadowBlur = 26; c.shadowOffsetY = 10;
+  let gr = c.createLinearGradient(-60, -85, 60, 85);
+  gr.addColorStop(0, '#f4f5f7'); gr.addColorStop(1, '#aeb4bf');
+  c.fillStyle = gr; roundRect(c, -60, -85, 120, 170, 18); c.fill();
+  c.shadowColor = 'transparent';
+  gr = c.createLinearGradient(-50, -74, 50, 74);
+  gr.addColorStop(0, '#5fb7ff'); gr.addColorStop(1, '#1f4f9c');
+  c.fillStyle = gr; roundRect(c, -51, -75, 102, 150, 9); c.fill();
+  gr = c.createLinearGradient(-51, -75, 30, 20);
+  gr.addColorStop(0, 'rgba(255,255,255,0.45)'); gr.addColorStop(0.5, 'rgba(255,255,255,0)');
+  c.fillStyle = gr; roundRect(c, -51, -75, 102, 150, 9); c.fill();
   c.restore();
 }
 
@@ -403,11 +376,46 @@ function drawLoading() {
   }
   c.restore();
 }
+// 3D が つかえない たんまつ（おとなの ひと むけの おしらせ）
+function drawNoGL() {
+  const { vw, vh } = g;
+  c.save();
+  c.fillStyle = '#1c2230'; c.fillRect(0, 0, vw, vh);
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffe9be';
+  c.font = `700 ${Math.round(vh * 0.04)}px ${FONT}`;
+  c.fillText('このたんまつ／ブラウザでは ひょうじ できません', vw / 2, vh * 0.46);
+  c.font = `400 ${Math.round(vh * 0.026)}px ${FONT}`;
+  c.fillStyle = 'rgba(255,233,190,0.7)';
+  c.fillText('WebGL2 に たいおうした ブラウザ（iPadOS 15 いこうの Safari など）で ひらいて ください', vw / 2, vh * 0.54);
+  c.restore();
+}
+// くうきの つぶ（ただよう こな・ひかりの すじの なかの ほこり・みずの あわ）
+function drawAir() {
+  const L = g.look, a = L && L.air;
+  if (!a || !g.show) return;
+  const { vw, vh } = g, fps = L.dyn && L.dyn.fps;
+  const t = fps ? Math.floor(g.t * fps) / fps : g.t;
+  const bub = a.kind === 'bubble', s = spr(bub ? 'bubble' : 'bokeh');
+  const fr = (v) => v - Math.floor(v);
+  c.save();
+  if (!bub) c.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < a.n; i++) {
+    const h1 = fr(i * 0.6180339 + a.seed), h2 = fr(i * 0.7548776 + a.seed * 1.7), h3 = fr(i * 0.5698403 + 0.3);
+    const dep = 0.3 + h3 * 0.7;                       // てまえの つぶ ほど おおきく、はやい
+    const vy = (bub ? -34 : 5) * dep * (0.6 + h2);
+    const x = fr((h1 * vw + Math.sin(t * (0.3 + h2 * 0.5) + i) * 16 * dep + t * a.wind * dep) / vw) * vw;
+    const y = fr((h2 * vh + t * vy) / vh) * vh;
+    c.globalAlpha = a.alpha * (bub ? 0.5 + 0.5 * dep : 0.35 + 0.65 * Math.abs(Math.sin(t * (0.5 + h1) + i * 2.1)));
+    put(c, s, x, y, a.size * dep * (0.6 + h3 * 0.8), 0);
+  }
+  c.restore();
+}
 const STAGE = { x0: -3.3, x1: 3.3, y0: -3.55, y1: 0.42 };
 function drawGLFrame() {
   const R = g.R;
   c.setTransform(g.dpr, 0, 0, g.dpr, 0, 0);
   c.clearRect(0, 0, g.vw, g.vh);
+  if (g.glError) { drawNoGL(); return; }
   if (!g.glReady) { drawLoading(); return; }
   R.resize(g.vw, g.vh, g.dpr, g.rscale);
   g.iconsLeft = pumpIcons(g.state === 'title' ? 4 : 2);
@@ -427,6 +435,7 @@ function drawGLFrame() {
   if (g.state === 'title') drawTitleOver();
   else {
     if (g.show) {
+      drawAir();
       g.fx.draw(c, g.cam, -1);
       g.fx.draw(c, g.cam, 0);
       g.fx.drawEmotes(c, g.cam);
@@ -438,23 +447,7 @@ function drawGLFrame() {
   if (g.vh > g.vw * 1.1) drawRotate();
 }
 
-function draw() {
-  if (GL) return drawGLFrame();
-  c.setTransform(g.dpr, 0, 0, g.dpr, 0, 0);
-  drawBg(c, g.cam, g.t);
-  if (g.state === 'title') { drawTitle(); }
-  else {
-    if (g.show) {
-      g.show.draw(c);
-      g.fx.draw(c, g.cam, 0);
-      g.fx.drawEmotes(c, g.cam);
-      g.fx.draw(c, g.cam, 1);
-      g.show.drawLens(c);
-    }
-    g.ui.draw(c);
-  }
-  if (g.vh > g.vw * 1.1) drawRotate();
-}
+function draw() { drawGLFrame(); }
 
 let last = performance.now();
 function loop(now) {
