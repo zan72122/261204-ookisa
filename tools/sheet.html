@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>art sheet</title>
+<style>body{margin:0;background:#cfeeff;font:12px sans-serif}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import { ITEMS } from '../js/items.js';
+import { drawItem } from '../js/draw.js';
+const q = new URLSearchParams(location.search);
+const only = q.get('only') ? q.get('only').split(',') : null;
+const exprs = (q.get('expr') || 'normal,happy,angry,scared,dizzy,squeeze,sleep,laugh').split(',');
+const cell = +(q.get('cell') || 150);
+const list = ITEMS.filter(i => !only || only.includes(i.id));
+const cv = document.getElementById('c');
+const W = cell * (exprs.length + 1.2), H = cell * list.length + 20;
+cv.width = W; cv.height = H;
+const x = cv.getContext('2d');
+x.fillStyle = '#cfeeff'; x.fillRect(0, 0, W, H);
+list.forEach((it, r) => {
+  exprs.forEach((e, c) => {
+    const s = Math.min((cell - 16) / it.aw, (cell - 16) / it.ah);
+    x.save();
+    x.translate(c * cell + (cell - it.aw * s) / 2, r * cell + 10 + (cell - it.ah * s) / 2);
+    x.scale(s, s);
+    if (q.get('box')) { x.strokeStyle = 'rgba(255,0,0,.5)'; x.lineWidth = 1 / s; x.strokeRect(0, 0, it.aw, it.ah); }
+    drawItem(x, it, e);
+    if (q.get('box') && it.shape) {
+      x.strokeStyle = 'rgba(0,0,255,.7)'; x.lineWidth = 1.5 / s;
+      for (const sh of it.shape) {
+        if (sh[0] === 'box') x.strokeRect(sh[1], sh[2], sh[3], sh[4]);
+        else if (sh[0] === 'circ') { x.beginPath(); x.arc(sh[1], sh[2], sh[3], 0, 7); x.stroke(); }
+        else if (sh[0] === 'poly') { x.beginPath(); const p = sh[1]; x.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) x.lineTo(p[i], p[i + 1]); x.closePath(); x.stroke(); }
+      }
+    }
+    if (q.get('box') && it.inner) { x.strokeStyle = 'rgba(0,160,0,.8)'; x.lineWidth = 1.5 / s; x.strokeRect(it.inner.x, it.inner.y, it.inner.w, it.inner.h); }
+    x.restore();
+  });
+  // ちいさい サイズ
+  let px = exprs.length * cell + 8;
+  for (const hh of [48, 24, 12]) {
+    const s = Math.min(hh / it.ah, hh / it.aw);
+    x.save(); x.translate(px, r * cell + 20); x.scale(s, s); drawItem(x, it, 'normal'); x.restore();
+    px += hh + 10;
+  }
+  x.fillStyle = '#333'; x.fillText(it.id + ' ' + it.name, exprs.length * cell + 8, r * cell + cell - 20);
+});
+document.title = 'ready';
+</script>
