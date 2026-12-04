@@ -1,0 +1,47 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>model viewer</title>
+<style>html,body{margin:0;background:#222;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style></head>
+<body><canvas id="cv"></canvas>
+<script type="module">
+// モデルの かくにん よう:  view.html?ids=apple,cat&lod=hi&az=55&el=45&kx=-0.3&ky=0.5&fov=38&gnd=1&back=1&rot=0&flip=0
+import { Renderer, LOOK0 } from '../js/gl/renderer.js';
+const Q = new URLSearchParams(location.search);
+const num = (k, d) => Q.get(k) != null ? +Q.get(k) : d;
+const cv = document.getElementById('cv');
+const R = new Renderer(cv);
+window.__R = R;
+const look = JSON.parse(JSON.stringify(LOOK0));
+look.sun.az = num('az', look.sun.az); look.sun.el = num('el', look.sun.el); look.sun.int = num('sun', look.sun.int); look.sun.soft = num('soft', look.sun.soft);
+look.sky.int = num('sky', look.sky.int);
+look.cam.kx = num('kx', look.cam.kx); look.cam.ky = num('ky', look.cam.ky); look.cam.fov = num('fov', look.cam.fov); look.cam.ap = num('ap', look.cam.ap);
+look.gnd.kind = num('gnd', look.gnd.kind); look.back.kind = num('back', look.back.kind);
+look.back.wall = num('wall', 2.5); look.sky.cloud = num('cloud', look.sky.cloud); look.fog.den = num('fog', look.fog.den); look.grade.exp = num('exp', look.grade.exp);
+if (Q.get('ba')) { look.back.a = '#' + Q.get('ba'); look.back.b = '#' + Q.get('bb'); }
+look.fx.mat = num('mat', 0); look.fx.wet = num('wet', 0); look.fx.gobo = num('gobo', 0); look.fx.rim = num('rim', 0);
+look.grade.style = num('gstyle', 0); look.grade.paper = num('paper', 0);
+if (Q.get('ga')) { look.gnd.a = '#' + Q.get('ga'); look.gnd.b = '#' + Q.get('gb'); look.gnd.c = '#' + Q.get('gc'); }
+const ids = (Q.get('ids') || 'apple').split(',');
+const vw = innerWidth, vh = innerHeight, dpr = num('dpr', 1);
+R.resize(vw, vh, dpr, 1);
+const man = await R.load(Q.get('base') || '../assets/');
+const lod = Q.get('lod') || 'hi';
+const H = num('h', 1);               // ならべる たかさ（ワールド）
+const items = ids.map((id) => { const j = man[id]; const h = H, w = h * j.aw / j.ah; return { id, w, h }; });
+const gap = H * 0.18;
+let tot = items.reduce((s, it) => s + it.w, 0) + gap * (items.length - 1);
+let x = -tot / 2;
+for (const it of items) { it.x = x + it.w / 2; x += it.w + gap; }
+const pad = num('pad', 1.25);
+const z = Math.min(vw / (tot * pad), vh / (H * pad * 1.15));
+const cam = { x: 0, y: -H * 0.5 * num('cy', 1), z: z * num('zoom', 1), ox: 0, oy: 0 };
+let t = num('t', 1.5);
+function frame() {
+  R.begin(cam, look, t);
+  for (const it of items) R.item(it.id, it.x, -it.h / 2, it.w, it.h, num('rot', 0), !!num('flip', 0), num('alpha', 1), { lod, wet: 0 });
+  R.end();
+}
+if (lod === 'hi') { for (const it of items) R.wantHi(it.id); await new Promise((res) => { const iv = setInterval(() => { if (items.every((it) => R.models[it.id].hiState === 2)) { clearInterval(iv); res(); } }, 30); }); }
+frame();
+window.__done = true;
+if (Q.get('anim')) (function loop() { t += 1 / 60; frame(); requestAnimationFrame(loop); })();
+</script></body></html>
