@@ -19,6 +19,7 @@ const EX = {
   sleep: { breathe: 1, lean: 0.1 },
 };
 
+const free0 = (u) => u.mode !== 'phys' && !u.rot;
 function modelId(u) { return u.vk === 'lump' ? 'lump' : u.vk === 'cone' ? 'cone' : u.item.id; }
 function hexRgb(c) { const n = parseInt(c.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
 const WATER = '#6ecbf5';
@@ -65,6 +66,8 @@ P.emitUnit = function (R, V, u, z, force) {
     w *= p; h *= p;
     const off = u.mode === 'phys' ? 0 : (H * u.sy * p * u.q) / 2 + (H * u.sy - h) * 0.5 * (u.pop < 1 ? 1 : 0);
     let x = u.x - Math.sin(u.rot) * off, y = u.y + Math.cos(u.rot) * off, rot = u.rot;
+    if (u.pop < 1 && mo.drop) y -= mo.drop(u.pop) * H * (u.isBig ? 0.25 : 1);     // うえから おちてくる
+    if (mo.thud && !u.isBig) { if (u.pop >= 0.7 && u._pp < 0.7 && Math.max(w, h) * V.z > 26) this.cam.shake(clamp(Math.max(w, h) * V.z / 900, 0.03, 0.22)); u._pp = u.pop; }
     const o = { z, seed: u.idx * 0.137 + (u.isBig ? 0.5 : 0), px: Math.max(w, h) * V.z };
     if (u.clipY != null) o.clipY = u.clipY;
     // きもち
@@ -74,7 +77,11 @@ P.emitUnit = function (R, V, u, z, force) {
       const free = u.mode !== 'phys';
       if (e.flush) o.flush = e.flush;
       if (e.shake) x += Math.sin(t * 43 + ph) * w * 0.018 * e.shake;
-      if (e.hop && free) { const k = Math.abs(Math.sin(t * 5.2 + ph)); y -= k * k * h * 0.045 * e.hop; }
+      if (e.hop && free) {
+        const k = Math.abs(Math.sin(t * 5.2 + ph));
+        if (mo.antic) { const c = Math.max(0, 0.28 - k) / 0.28; const sq = 1 - 0.1 * c * e.hop; y += h * (1 - sq) / 2; h *= sq; w *= 2 - sq; y -= Math.pow(k, 1.5) * h * 0.075 * e.hop; }   // ちぢんでから とぶ
+        else y -= k * k * h * 0.045 * e.hop * (mo.hopK || 1);
+      }
       if (e.sway) rot += Math.sin(t * 3.1 + ph) * 0.055 * e.sway;
       if (e.lean) rot += e.lean * (u.flip ? -1 : 1);
       if (e.breathe) { const k = 1 + Math.sin(t * 1.6 + ph) * 0.025; y += h * (1 - k) / 2; h *= k; }
@@ -85,15 +92,27 @@ P.emitUnit = function (R, V, u, z, force) {
     if (!small) {
       const vx = u._lx != null ? (u.x - u._lx) / Math.max(this.dt || 0.016, 0.004) : 0;
       u._lx = u.x;
-      const tgt = clamp(-vx / Math.max(h, 1e-9) * (mo.lag || 0.03), -0.35, 0.35);
-      u._b = (u._b || 0) + (tgt - (u._b || 0)) * (mo.lagK || 0.18);
+      // ばねで おくれて ついてくる（k: かたさ d: おさまりやすさ）
+      const tgt = clamp(-vx / Math.max(h, 1e-9) * (mo.lag || 0.03), -0.4, 0.4);
+      u._bv = ((u._bv || 0) + (tgt - (u._b || 0)) * (mo.k || 0.16)) * (1 - (mo.d || 0.4));
+      u._b = clamp((u._b || 0) + u._bv, -0.5, 0.5);
+      if (mo.jelly && u.pop >= 1 && u._pj !== 1) { u._bv += 0.07 * (u.idx % 2 ? 1 : -1); u._pj = 1; }
       if (Math.abs(u._b) > 0.002) o.bend = u._b;
       if (mo.idle && u.mode !== 'phys') {
-        const liv = u.item.mat === 'living' || u.item.mat === 'floaty' || u.item.mat === 'soft';
-        if (liv) o.wob = mo.idle * (u.item.mat === 'floaty' ? 0.05 : 0.016);
+        const mat = u.item.mat, liv = mat === 'living' || mat === 'floaty' || mat === 'soft' || mat === 'melty';
+        if (liv) o.wob = mo.idle * (mat === 'floaty' ? 0.05 : 0.016);
+        if (mo.breath && (mat === 'living' || mo.idle > 2) && free0(u)) { const k = 1 + Math.sin(t * (u.isBig ? 1.1 : 1.9) + ph) * (u.isBig ? 0.008 : 0.018); y += h * (1 - k) / 2; h *= k; w *= 2 - k; }
+        if (mo.dangle && liv) rot += Math.sin(t * 2.1 + ph) * 0.012 + (u._b || 0) * 0.25;
       }
     }
     if (u.glow) o.glow = u.glow;
+    // ちいさく うつる ものは「しゃしん」で かく（さんかくの かずを おさえる）
+    const M = R.models[id], cost = M ? M.lo.ni / 3 : 0;
+    if (!u.isBig && u.clipY == null && (o.px < 30 || (this._tri > 1.3e6 && o.px < 90)) && R.impostor(id, id, u.cw, u.ch)) {
+      R.tiles(id, x - w / 2, y - h / 2, x + w / 2, y + h / 2, z, 1, 1, u.flip, u.alpha, null, rot, x, y);
+      return;
+    }
+    this._tri += cost;
     R.item(id, x, y, w, h, rot, u.flip, u.alpha, o);
     return;
   }
@@ -108,7 +127,9 @@ P.emitUnit = function (R, V, u, z, force) {
   if (single) {
     r0 = clamp(Math.floor((yB - V.y1) / ch) - 1, 0, ky); r1 = clamp(Math.ceil((yB - V.y0) / ch) + 1, 0, ky);
     c0 = clamp(Math.floor((V.x0 - x0) / cw) - 1, 0, kx); c1 = clamp(Math.ceil((V.x1 - x0) / cw) + 1, 0, kx);
-    if ((r1 - r0) * (c1 - c0) > 700) single = false;
+    const M = R.models[id], need = (r1 - r0) * (c1 - c0) * (M ? M.lo.ni / 3 : 0);
+    if ((r1 - r0) * (c1 - c0) > 700 || (this._tri + need > 1.5e6 && cellPx < 90)) single = false;
+    else this._tri += need;
   }
   if (single) {
     const px = Math.max(cw, ch) * V.z;
@@ -362,12 +383,33 @@ P.lensInfo = function () {
 };
 
 // ---- 1フレーム ぶん ----
+// いちばん てまえに でる ぶぶんの おくゆき（レンズの ひろさを おさえる めやす）
+P.nearDepth = function (R) {
+  if (this.mode === 'a') return 0;
+  const dU = this.depthW(R, this.vk === 'lump' ? { id: 'lump', aw: 100, ah: 100 } : this.unit, this.uw, this.uh);
+  const dB = this.bigU && !(this.mode === 'h' && this.front) ? this.depthW(R, this.big, this.bw, this.bh) : 0;
+  return Math.max(dU, dB) / 2;
+};
+
 P.drawGL = function (R) {
   const cam = this.cam;
   const V = cam.view(); V.z = cam.z * R.dpr * R.scale;
   const floor = this.mode === 'a';
   R.layer('main');
+  this._tri = 0;
   if (floor) this.emitFloor(R, V); else this.emitSide(R, V);
+  // (shoulder)
+  // かたごし：てまえに おおきく ぼけた「ちいさい もの」を おく
+  const look = this.g.look, sh = look && look.cam.shoulder;
+  if (sh && !floor) {
+    const Cc = R.camParams(cam, look, cam.vw, cam.vh);
+    const Hv = cam.vh / cam.z, Wv = cam.vw / cam.z, it = this.unit;
+    const kz = 0.6, k = 1 / (1 - kz);
+    let hS = Hv * 0.95, wS = hS * it.aw / it.ah;
+    const sc = Math.min(1, Wv * 0.46 / wS); hS *= sc; wS *= sc;
+    const Xs = cam.x + sh.side * (Wv * 0.5 - wS * 0.26), Ys = cam.y + Hv * 0.5 - hS * 0.3;
+    R.item(this.vk === 'lump' ? 'lump' : it.id, Cc.ex + (Xs - Cc.ex) / k, Cc.ey + (Ys - Cc.ey) / k, wS / k, hS / k, 0, sh.side > 0, 1, { z: Cc.D * kz, seed: 9.3, px: 400 });
+  }
   // かげの はこ（ゆかの ばめん）
   if (floor) {
     const Hm = Math.max(this.bigU ? this.bh + this.hoverE : 0, this.uh) * 1.05;

@@ -1,7 +1,7 @@
 // ひと・ぬいぐるみ・ふとん・おもちゃ
 import * as S from '../sdf/sdf.mjs';
 
-const { PI, sin, cos, abs, min, max, hypot, atan2, exp, sqrt, floor } = Math;
+const { PI, sin, cos, abs, min, max, hypot, atan2, exp, floor } = Math;
 const nrm = (v) => { const l = hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
@@ -116,10 +116,12 @@ const balloon = (() => {
   const wall = 7;
   const body = S.sub(outer, S.sinter(5, S.round(outer, -wall), S.plane(0, 1, 0, 64)));
   // くち（まいた ふち）と むすびめ
-  const knot = S.blend(1.2,
-    S.sphere(cx, 94.6, 0, 2.5),
-    S.capsule(cx, 96, 0, cx + 0.4, 98.2, 0.3, 2.0, 2.6),
-    S.torus(cx + 0.4, 99.6, 0.3, 3.0, 1.15, 'y'));
+  const knot = S.blend(0.7,
+    S.sphere(cx - 0.6, 94.2, 0.4, 2.0),                                  // むすびめ（でこぼこの こぶ）
+    S.sphere(cx + 0.9, 94.9, -0.5, 1.8),
+    S.rot(S.torus(cx, 94.7, 0, 1.5, 0.95, 'z'), 'y', 35, cx, 94.7, 0),
+    S.capsule(cx, 96, 0, cx + 0.3, 98.4, 0.2, 1.15, 1.9),               // のこった くち
+    S.torus(cx + 0.3, 98.9, 0.2, 2.0, 0.72, 'y'));                       // まいた ふち
   const str = [];
   for (let i = 0; i <= 26; i++) {
     const t = i / 26, y = 96.5 + (150 - 96.5) * t;
@@ -128,7 +130,7 @@ const balloon = (() => {
   }
   const red = '#d81f2a';
   return {
-    id: 'balloon', depth: 76, res: { hi: 110, lo: 34 },
+    id: 'balloon', depth: 76, res: { hi: 98, lo: 34 },
     mats: {
       rubber: { col: red, rough: 0.25, coat: 0.6, sss: 0.9 },
       knot: { col: '#b0131f', rough: 0.4, coat: 0.3, sss: 0.7 },
@@ -169,10 +171,10 @@ const man = (() => {
   const hInv = (x, y, z) => [cx + (x - cx) / HS, 31 + (y - HY - 31) / HS, z / HS];
   // ---- あたま
   let head = S.blend(5,
-    S.ellipsoid(cx, 13.3, -0.8, 9.8, 11.6, 11.7),          // ずがい
-    S.ellipsoid(cx, 20.6, 2.2, 7.9, 9.0, 8.5));            // かお・あご
+    S.ellipsoid(cx, 13.3, -0.8, 9.5, 11.6, 11.7),          // ずがい
+    S.ellipsoid(cx, 20.6, 2.2, 7.8, 9.0, 8.5));            // かお・あご
   head = S.blend(2.5, head, S.ellipsoid(cx, 27.6, 6.6, 3.3, 2.4, 2.7));     // おとがい
-  head = S.blend(3, head, MX(S.sphere(cx + 4.3, 24.4, 2.4, 2.7)));           // えら
+  head = S.blend(4, head, MX(S.sphere(cx + 4.0, 24.2, 2.4, 2.4)));           // えら
   head = S.blend(3, head, S.capsule(cx - 5.0, 14.4, 8.3, cx + 5.0, 14.4, 8.3, 1.8));   // まゆの ほね
   head = S.blend(2.5, head, MX(S.sphere(cx + 5.2, 20.0, 6.2, 2.5)));         // ほおぼね
   const base = head;
@@ -184,33 +186,33 @@ const man = (() => {
   head = S.blend(0.4, head, MX(S.inter(S.sphere(cx + ex, ey, ez, er + 0.26), S.plane(0, 1, 0, ey - 0.62))));
   // はな
   const nz = surfZ(base, cx, 17.5);
-  head = S.blend(1.5, head, S.capsule(cx, 16.4, nz - 0.9, cx, 21.4, nz + 1.5, 0.8, 1.35));
-  head = S.blend(0.8, head, MX(S.sphere(cx + 1.3, 21.8, nz + 0.45, 0.95)));
+  head = S.blend(1.5, head, S.capsule(cx, 16.8, nz - 0.9, cx, 21.2, nz + 1.35, 0.75, 1.25));
+  head = S.blend(0.8, head, MX(S.sphere(cx + 1.2, 21.6, nz + 0.4, 0.85)));
   // くちびる と、まっすぐな くちの せん
   const my = 25.0, mz = surfZ(base, cx, my);
   head = S.blend(1.8, head, S.ellipsoid(cx, my, mz - 1.0, 3.0, 1.5, 1.4));
   head = S.ssub(0.45, head, S.capsule(cx - 2.3, my + 0.05, mz + 0.5, cx + 2.3, my + 0.05, mz + 0.5, 0.36));
   // みみ
-  let ear = S.rot(S.ellipsoid(cx + 10.3, 18.4, -1.2, 1.2, 3.2, 2.1), 'y', -18, cx + 9.4, 18.4, -1.2);
-  ear = S.ssub(0.6, ear, S.ellipsoid(cx + 11.9, 18.2, -0.3, 1.1, 2.0, 1.2));
+  let ear = S.rot(S.ellipsoid(cx + 10.0, 18.4, -1.2, 1.2, 3.2, 2.1), 'y', -18, cx + 9.1, 18.4, -1.2);
+  ear = S.ssub(0.6, ear, S.ellipsoid(cx + 11.6, 18.2, -0.3, 1.1, 2.0, 1.2));
   head = S.blend(1.0, head, MX(ear));
   // くび
-  const neck = S.capsule(cx, 25, -1.6, cx, 40, -0.8, 4.6, 5.5);
-  const skin = far(S.blend(3, HT(head), neck), S.sphere(cx, 20, 0, 22));
+  const neck = S.capsule(cx, 25, -1.6, cx, 39, -0.8, 4.6, 5.5);
+  const skin = far(S.blend(3, HT(head), neck), S.sphere(cx, 20, 0, 25));
   // まゆ（はだに そった うすい け）
   const browShape = (x, y) => {
     const ax = abs(x - cx), t = min(1, max(0, (ax - 1.9) / 4.9));
-    return hypot(ax - (1.9 + 4.9 * t), y - (14.55 - 0.75 * sin(t * PI * 0.8) + 0.5 * t * t)) - (0.72 - 0.32 * t);
+    return hypot(ax - (1.9 + 4.9 * t), y - (14.5 - 0.85 * sin(t * PI * 0.8) + 0.45 * t * t)) - (0.6 - 0.26 * t);
   };
   const brows = far(HT(S.inter(S.round(head, 0.2), (x, y, z) => max(browShape(x, y), 4 - z))), S.sphere(cx, 15.5, 9, 9), 1);
 
   // ---- かみ（みじかい、よこわけ）
   let hair = S.blend(3,
-    S.ellipsoid(cx, 12.6, -1.4, 10.8, 12.0, 12.6),
-    S.capsule(cx - 5.5, 6.0, 5.6, cx + 6.5, 5.3, 6.4, 2.9, 2.5),          // まえがみの ふくらみ
-    S.ellipsoid(cx + 2, 5.2, -0.5, 7.5, 3.6, 8));                          // てっぺん
-  hair = S.ssub(1.4, hair, S.box2(cx - 8.3, 8.2, 3.6, cx + 8.3, 50, 40, 4.2));       // かお
-  hair = S.ssub(1.2, hair, MX(S.sphere(cx + 10.2, 19.0, -0.8, 3.4)));                // みみの まわり
+    S.ellipsoid(cx, 12.6, -1.4, 10.5, 12.0, 12.6),
+    S.capsule(cx - 4.5, 6.3, 5.6, cx + 5.5, 5.5, 6.4, 2.8, 2.5),          // まえがみの ふくらみ
+    S.ellipsoid(cx + 1.5, 5.0, -0.5, 6.2, 3.6, 8));                        // てっぺん
+  hair = S.ssub(1.4, hair, S.box2(cx - 8.1, 8.2, 3.6, cx + 8.1, 50, 40, 4.6));       // かお
+  hair = S.ssub(1.2, hair, MX(S.sphere(cx + 9.9, 19.0, -0.8, 3.4)));                // みみの まわり
   hair = S.sinter(1.2, hair, S.plane(0, 1, 0.55, 19.6));                             // えりあし
   const strands = (x, y, z) => {
     // わけめ（ひだり うえ）から ながれる けの すじ
@@ -221,13 +223,13 @@ const man = (() => {
   hair = far(HT(S.displace(hair, strands)), S.sphere(cx, 12, -1, 16));
 
   // ---- シャツ
-  const armU = S.capsule(cx + 18.3, 43.4, -0.6, cx + 20.1, 67, -1.2, 4.7, 4.1);
+  const armU = S.capsule(cx + 18.4, 42.6, -0.6, cx + 20.1, 67, -1.2, 4.9, 4.1);
   const armL = S.capsule(cx + 20.1, 67, -1.2, cx + 20.4, 88.5, 1.6, 4.0, 3.3);
   const cuff = S.capsule(cx + 20.4, 87.2, 1.4, cx + 20.45, 90.2, 1.8, 3.55, 3.5);
   const sleeve = S.blend(1.2, S.blend(2.5, armU, armL), cuff);
   let torso = S.blend(6,
     S.ellipsoid(cx, 52, 0, 15.2, 16.5, 10.2),
-    S.capsule(cx - 13.4, 41.0, -0.6, cx + 13.4, 41.0, -0.6, 6.0),
+    S.capsule(cx - 14.2, 40.8, -0.6, cx + 14.2, 40.8, -0.6, 5.9),
     S.ellipsoid(cx, 69, 0.6, 13.6, 17, 9.9),
     S.ellipsoid(cx, 83, 0.2, 14.9, 9, 10.6));
   const shirtBody = S.blend(3.5, torso, MX(sleeve));
@@ -323,7 +325,7 @@ const man = (() => {
     return c;
   };
   return {
-    id: 'man', depth: 30, res: { hi: 160, lo: 56 },
+    id: 'man', depth: 30, res: { hi: 152, lo: 56 },
     mats: {
       skin: { col: SKIN, rough: 0.55, sss: 0.5, sheen: 0.15, bump: 'fine', bs: 0.5, bk: 0.12 },
       hair: { col: '#2b1d16', rough: 0.6, sheen: 0.4 },
@@ -356,7 +358,7 @@ const man = (() => {
 })();
 
 // ---------------------------------------------------------------- おんなのこ（はこ 38×110）
-// 5さい くらい。ふたつむすび（リボン）、ピンクの ワンピース、しろい えり と くつした、あかい くつ。
+// 5さい くらい。ふたつむすび（あかい たまの かみどめ）、ピンクの ワンピース、しろい えり と くつした、あかい くつ。
 const girl = (() => {
   const gx = 19;
   const GX = (f) => S.mirrorX(f, gx);
@@ -386,7 +388,7 @@ const girl = (() => {
   ear = S.ssub(0.6, ear, S.ellipsoid(cx + 12.3, 19.0, -0.3, 1.1, 1.8, 1.1));
   head = S.blend(1.0, head, MX(ear));
   const neck = S.capsule(gx, 23, -1.2, gx, 33, -0.6, 3.0, 3.4);
-  const skinHead = far(S.blend(2.2, HT(head), neck), S.sphere(gx, 17, 0, 19));
+  const skinHead = far(S.blend(2.2, HT(head), neck), S.sphere(gx, 17, 0, 20.5));
   const browShape = (x, y) => {
     const ax = abs(x - cx), t = min(1, max(0, (ax - 2.4) / 4.4));
     return hypot(ax - (2.4 + 4.4 * t), y - (15.2 - 0.5 * sin(t * PI * 0.8) + 0.4 * t * t)) - (0.4 - 0.16 * t);
@@ -449,7 +451,7 @@ const girl = (() => {
   dress = S.ssub(0.6, dress, S.capsule(gx, 24, -1.0, gx, 31.7, -0.7, 3.5, 4.0));                    // えりぐり
   dress = far(dress, S.box2(gx - 16.5, 29, -12.5, gx + 16.5, 78, 12.5));
   // まるい しろい えり
-  const lobes = (x, y, z) => max(min(hypot(x - gx - 3.3, y - 33.2) - 3.6, hypot(x - gx + 3.3, y - 33.2) - 3.6), -1.5 - z);
+  const lobes = (x, y, z) => max(min(hypot(x - gx - 3.3, y - 33.2) - 3.6, hypot(x - gx + 3.3, y - 33.2) - 3.6), 0.8 - z);
   const collar = far(S.sub(S.inter(S.round(dressBody, 0.42), lobes),
     S.capsule(gx, 23, -1.2, gx, 31.3, -0.8, 3.25, 3.65)), S.sphere(gx, 33, 0, 9), 1.5);
 
@@ -473,11 +475,11 @@ const girl = (() => {
 
   // ---- あし・くつした・くつ
   const lx = 4.5;
-  const leg = S.blend(1.6,
-    S.capsule(gx + lx, 66, 0, gx + lx - 0.1, 85.5, 0.4, 3.6, 2.85),
-    S.sphere(gx + lx - 0.1, 86.0, 1.3, 2.4),                                    // ひざ
-    S.capsule(gx + lx - 0.1, 85.5, 0.4, gx + lx, 92, -0.7, 2.85, 3.0),          // ふくらはぎ
-    S.capsule(gx + lx, 92, -0.7, gx + lx, 101, -0.3, 3.0, 2.1));
+  const leg = S.blend(2.6,
+    S.capsule(gx + lx, 66, 0, gx + lx - 0.1, 85.5, 0.3, 3.6, 2.95),
+    S.sphere(gx + lx - 0.1, 86.0, 0.9, 2.5),                                    // ひざ
+    S.capsule(gx + lx - 0.1, 85.5, 0.3, gx + lx, 92, -0.5, 2.9, 2.9),           // ふくらはぎ
+    S.capsule(gx + lx, 92, -0.5, gx + lx, 101, -0.3, 2.9, 2.15));
   const legs = GX(far(leg, S.box2(gx + 0.5, 60, -4.5, gx + 8.5, 103, 4.5), 2));
   const sock = S.blend(0.6,
     S.capsule(gx + lx, 98.6, -0.3, gx + lx, 104.5, 0, 2.55, 2.5),
@@ -674,7 +676,7 @@ const futon = (() => {
   const kake = S.sinter(2.2, kakeD, S.plane(-1, 0, 0, -ex1));
   const eri = S.sinter(2.2, kakeD, S.plane(1, 0, 0, ex1));
   // まくら（ふちが つぶれた クッション形）
-  const px = 45, py = 41;
+  const px = 45, py = 36.5;
   // まくら：まんなかが ふくらみ、ふちへ むかって うすく なる。かどは すこし とがる
   const phx = 36, phz = 54, pT = 17.5;
   const pillow = (x, y, z) => {

@@ -1,6 +1,7 @@
-// えんしゅつ の つぶつぶ（ほこり・きらきら・しずく・かんじょうマーク）
 // ざひょう と おおきさは すべて ワールド（メートル）。cam.sx/sy で がめんへ。
+// えんしゅつ の つぶつぶ（ほこり・きらきら・しずく・かんじょうマーク）
 import { TAU, clamp } from './util.js';
+import { spr, sprTint, put } from './fx_sprites.js';
 
 function star(c, x, y, r, rot, pts, inner) {
   c.beginPath();
@@ -157,16 +158,20 @@ export class Fx {
       if (o.type !== 'crack' && o.type !== 'ring') { if (s < 0.8) s = 0.8; }
       if (x < -200 || x > cam.vw + 200 || y < -200 || y > cam.vh + 300) continue;
       switch (o.type) {
-        case 'puff':
-          c.globalAlpha = (1 - k) * 0.8;
-          c.fillStyle = o.col;
-          c.beginPath(); c.arc(x, y, s * (0.6 + k * 0.9), 0, TAU); c.fill();
+        case 'puff': {
+          // ほこり・けむり：やわらかい かたまりが ふくらんで きえる
+          c.globalAlpha = (1 - k) * (1 - k) * 0.75;
+          put(c, sprTint('puff', o.col), x, y, s * (1.6 + k * 2.6), o.rot || 0);
           break;
+        }
         case 'spark': {
+          // きらめき：レンズに はいった ひかり
           const tw = Math.sin(k * Math.PI);
-          c.globalAlpha = tw;
-          c.fillStyle = o.col;
-          star(c, x, y, Math.max(1.5, s * (0.6 + tw * 0.6)), o.rot, 4, 0.35); c.fill();
+          c.globalCompositeOperation = 'lighter';
+          c.globalAlpha = tw * 0.9;
+          put(c, spr('glint'), x, y, Math.max(7, s * (2.2 + tw * 2.2)), o.rot * 0.25);
+          if (s > 3) { c.globalAlpha = tw * 0.22; put(c, sprTint('bokeh', o.col), x, y, s * 2.4, 0); }
+          c.globalCompositeOperation = 'source-over';
           break;
         }
         case 'conf':
@@ -177,24 +182,19 @@ export class Fx {
           break;
         case 'drop': {
           c.globalAlpha = k > 0.75 ? (1 - k) * 4 : 0.95;
-          c.fillStyle = o.col;
-          const a = Math.atan2(o.vy, o.vx);
-          c.save(); c.translate(x, y); c.rotate(a);
-          c.beginPath(); c.ellipse(0, 0, Math.max(1.2, s * 0.9), Math.max(1, s * 0.6), 0, 0, TAU); c.fill();
-          c.restore();
+          put(c, spr('drop'), x, y, Math.max(4, s * 3), Math.atan2(o.vy, o.vx) - Math.PI / 2);
           break;
         }
         case 'ring': {
-          c.globalAlpha = (1 - k) * 0.8;
-          c.strokeStyle = o.col;
-          c.lineWidth = Math.max(1.5, s * 0.12 * (1 - k));
-          c.beginPath(); c.ellipse(x, y, s * (0.3 + k), s * (0.3 + k) * (o.flat || 1), 0, 0, TAU); c.stroke();
+          c.globalAlpha = (1 - k) * 0.7;
+          const d = s * (0.6 + k * 2) * 1.25;
+          c.save(); c.translate(x, y); c.scale(1, o.flat || 1); c.drawImage(sprTint('ring', o.col), -d / 2, -d / 2, d, d); c.restore();
           break;
         }
         case 'crack': {
-          c.globalAlpha = clamp(o.t * 8, 0, 1) * 0.55 * clamp((o.life - o.t) * 2, 0, 1);
-          c.strokeStyle = '#5a3d2b';
-          c.lineWidth = Math.max(1, s * 0.035);
+          c.globalAlpha = clamp(o.t * 8, 0, 1) * 0.5 * clamp((o.life - o.t) * 2, 0, 1);
+          c.strokeStyle = 'rgba(40,28,20,0.9)';
+          c.lineWidth = Math.max(0.8, s * 0.018);
           c.lineCap = 'round';
           c.beginPath();
           for (let b = 0; b < 5; b++) {
@@ -210,28 +210,26 @@ export class Fx {
           c.stroke();
           break;
         }
-        case 'line':
-          c.globalAlpha = (1 - k) * 0.9;
-          c.strokeStyle = o.col;
-          c.lineWidth = Math.max(1.5, s * 0.15);
+        case 'line': {
+          // はやさの すじ：うごきの ぶれ
+          const x2 = x - o.vx * 0.07 * cam.z, y2 = y - o.vy * 0.07 * cam.z;
+          const g = c.createLinearGradient(x, y, x2, y2);
+          g.addColorStop(0, 'rgba(255,255,255,0.75)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+          c.globalAlpha = (1 - k) * 0.8;
+          c.strokeStyle = g;
+          c.lineWidth = Math.max(1.5, s * 0.22);
           c.lineCap = 'round';
-          c.beginPath(); c.moveTo(x, y);
-          c.lineTo(x - o.vx * 0.06 * cam.z, y - o.vy * 0.06 * cam.z); c.stroke();
-          break;
-        case 'heart':
-          c.globalAlpha = k > 0.7 ? (1 - k) * 3.3 : 1;
-          c.fillStyle = o.col || '#ff7a9c';
-          heart(c, x, y, Math.max(3, s * 0.5)); c.fill();
-          break;
-        case 'note': {
-          c.globalAlpha = k > 0.7 ? (1 - k) * 3.3 : 1;
-          const r = Math.max(3, s * 0.3);
-          c.fillStyle = o.col || '#7a5cff'; c.strokeStyle = o.col || '#7a5cff';
-          c.lineWidth = r * 0.45; c.lineCap = 'round';
-          c.beginPath(); c.ellipse(x, y, r, r * 0.75, -0.3, 0, TAU); c.fill();
-          c.beginPath(); c.moveTo(x + r * 0.85, y); c.lineTo(x + r * 0.85, y - r * 2.6); c.lineTo(x + r * 2, y - r * 2); c.stroke();
+          c.beginPath(); c.moveTo(x, y); c.lineTo(x2, y2); c.stroke();
           break;
         }
+        case 'heart':
+          c.globalAlpha = k > 0.7 ? (1 - k) * 3.3 : 1;
+          put(c, spr('heart'), x, y, Math.max(8, s * 1.5), Math.sin(o.t * 4 + (o.rot || 0)) * 0.2);
+          break;
+        case 'note':
+          c.globalAlpha = k > 0.7 ? (1 - k) * 3.3 : 1;
+          put(c, spr('note'), x, y, Math.max(8, s * 1.3), Math.sin(o.t * 5 + (o.rot || 0)) * 0.25);
+          break;
       }
     }
     c.globalAlpha = 1;
@@ -250,83 +248,65 @@ export class Fx {
       c.globalAlpha = fade;
       c.lineCap = 'round'; c.lineJoin = 'round';
       switch (e.kind) {
-        case 'anger': { // おこりマーク
-          const cx = x + s * 0.9, cy = yTop + s * 0.1, r = s * 0.55 * pop * (1 + Math.sin(e.t * 18) * 0.12);
-          c.strokeStyle = '#ff3b4a'; c.lineWidth = Math.max(2, r * 0.32);
-          for (let q = 0; q < 4; q++) {
-            const a = q * Math.PI / 2 + Math.PI / 4;
-            c.beginPath();
-            c.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, r * 0.62, a + Math.PI * 0.72, a + Math.PI * 1.28);
-            c.stroke();
+        case 'anger': { // かっか：あたまから あかい ねつが たちのぼる
+          c.globalCompositeOperation = 'lighter';
+          for (let q = 0; q < 3; q++) {
+            const kk = (e.t * 1.7 + q / 3) % 1;
+            c.globalAlpha = fade * (1 - kk) * 0.8 * pop;
+            put(c, spr('hot'), x + s * (0.55 + Math.sin(e.t * 9 + q * 2) * 0.12), yTop + s * (0.25 - kk * 1.0), s * (0.7 + kk * 0.7));
           }
+          c.globalCompositeOperation = 'source-over';
+          c.globalAlpha = fade;
+          put(c, spr('bang'), x + s * 0.95, yTop - s * 0.15, s * 0.95 * pop * (1 + Math.sin(e.t * 18) * 0.08), 0.25);
           break;
         }
-        case 'steam': { // ぷんぷん
-          c.fillStyle = '#ffffff';
+        case 'steam': { // ぷんぷん：しろい ゆげ
           for (const sx of [-1, 1]) {
             const kk = (e.t * 2.2 + (sx > 0 ? 0.5 : 0)) % 1;
-            c.globalAlpha = fade * (1 - kk);
-            c.beginPath(); c.arc(x + sx * s * (0.8 + kk * 0.9), yTop + s * 0.4 - kk * s * 0.8, s * (0.2 + kk * 0.25), 0, TAU); c.fill();
+            c.globalAlpha = fade * (1 - kk) * 0.9;
+            put(c, spr('puff'), x + sx * s * (0.8 + kk * 0.9), yTop + s * 0.4 - kk * s * 0.8, s * (0.7 + kk * 0.8));
           }
           break;
         }
-        case 'sweat': { // あせ
+        case 'sweat': { // あせ：ガラスの しずく
           const kk = (e.t * 1.3) % 1;
-          const cx = x + s * 0.95, cy = yTop + s * (0.3 + kk * 1.1), r = s * 0.26 * pop;
           c.globalAlpha = fade * (1 - kk * 0.8);
-          c.fillStyle = '#7fd4ff'; c.strokeStyle = '#3b93c9'; c.lineWidth = Math.max(1, r * 0.22);
-          c.beginPath(); c.moveTo(cx, cy - r * 1.7);
-          c.bezierCurveTo(cx + r * 1.3, cy, cx + r * 0.9, cy + r, cx, cy + r);
-          c.bezierCurveTo(cx - r * 0.9, cy + r, cx - r * 1.3, cy, cx, cy - r * 1.7);
-          c.fill(); c.stroke();
+          put(c, spr('drop'), x + s * 0.95, yTop + s * (0.3 + kk * 1.1), s * 1.05 * pop);
           break;
         }
-        case 'stars': { // くらくら
+        case 'stars': { // くらくら：きんいろの ほしが まわる
           for (let q = 0; q < 3; q++) {
-            const a = e.t * 5 + q * TAU / 3;
-            const px = x + Math.cos(a) * s * 0.9, py = yTop - s * 0.25 + Math.sin(a) * s * 0.28;
-            c.fillStyle = '#ffd84a'; c.strokeStyle = '#c98a00'; c.lineWidth = Math.max(1, s * 0.05);
-            star(c, px, py, s * 0.3 * pop, a, 5, 0.5); c.fill(); c.stroke();
+            const a = e.t * 5 + q * TAU / 3, dep = Math.sin(a);
+            c.globalAlpha = fade * (0.75 + dep * 0.25);
+            put(c, spr('star'), x + Math.cos(a) * s * 0.9, yTop - s * 0.25 + dep * s * 0.28, s * (0.62 + dep * 0.12) * pop, a * 0.5);
           }
           break;
         }
-        case 'heart': {
-          const cy = yTop - s * (0.4 + k * 0.8);
-          c.fillStyle = '#ff7a9c'; c.strokeStyle = '#d6456d'; c.lineWidth = Math.max(1, s * 0.07);
-          heart(c, x + Math.sin(e.t * 5 + e.seed) * s * 0.15, cy, s * 0.42 * pop); c.fill(); c.stroke();
+        case 'heart':
+          put(c, spr('heart'), x + Math.sin(e.t * 5 + e.seed) * s * 0.15, yTop - s * (0.4 + k * 0.8), s * 1.1 * pop, Math.sin(e.t * 4 + e.seed) * 0.15);
           break;
-        }
-        case 'note': {
-          const cy = yTop - s * (0.3 + k * 0.9), cx = x + s * 0.5 + Math.sin(e.t * 6 + e.seed) * s * 0.2, r = s * 0.2 * pop;
-          c.fillStyle = '#7a5cff'; c.strokeStyle = '#7a5cff'; c.lineWidth = r * 0.5;
-          c.beginPath(); c.ellipse(cx, cy, r, r * 0.75, -0.3, 0, TAU); c.fill();
-          c.beginPath(); c.moveTo(cx + r * 0.85, cy); c.lineTo(cx + r * 0.85, cy - r * 2.6); c.lineTo(cx + r * 2.1, cy - r * 2); c.stroke();
+        case 'note':
+          put(c, spr('note'), x + s * 0.5 + Math.sin(e.t * 6 + e.seed) * s * 0.2, yTop - s * (0.3 + k * 0.9), s * 1.0 * pop, Math.sin(e.t * 5 + e.seed) * 0.2);
           break;
-        }
-        case 'bang': { // びっくり
-          const cx = x + s * 0.2, cy = yTop - s * 0.55, h = s * 0.8 * pop;
-          c.fillStyle = '#ff5a3c'; c.strokeStyle = '#fff'; c.lineWidth = Math.max(1.5, s * 0.1);
-          c.beginPath(); c.moveTo(cx - h * 0.16, cy - h * 0.55); c.lineTo(cx + h * 0.16, cy - h * 0.55); c.lineTo(cx + h * 0.07, cy + h * 0.15); c.lineTo(cx - h * 0.07, cy + h * 0.15); c.closePath();
-          c.stroke(); c.fill();
-          c.beginPath(); c.arc(cx, cy + h * 0.4, h * 0.11, 0, TAU); c.stroke(); c.fill();
+        case 'bang': // びっくり
+          put(c, spr('bang'), x + s * 0.2, yTop - s * 0.55, s * 1.25 * pop * (1 + Math.max(0, 0.2 - e.t) * 1.5));
           break;
-        }
-        case 'zzz': { // ねむり あわ
+        case 'zzz': { // ねむり：シャボンだま
           for (let q = 0; q < 3; q++) {
             const kk = (e.t * 0.6 + q / 3) % 1;
             c.globalAlpha = fade * (1 - kk);
-            c.strokeStyle = '#ffffff'; c.fillStyle = 'rgba(200,235,255,0.6)'; c.lineWidth = Math.max(1, s * 0.06);
-            c.beginPath(); c.arc(x + s * (0.5 + kk * 0.8), yTop - kk * s * 1.4, s * (0.12 + kk * 0.22), 0, TAU); c.fill(); c.stroke();
+            put(c, spr('bubble'), x + s * (0.5 + kk * 0.8), yTop - kk * s * 1.4, s * (0.3 + kk * 0.55));
           }
           break;
         }
-        case 'happy': { // きらきら
+        case 'happy': { // うれしい：ひかりの つぶ
+          c.globalCompositeOperation = 'lighter';
           for (let q = 0; q < 3; q++) {
             const a = q * 2.1 + e.seed, kk = (e.t * 1.4 + q * 0.33) % 1;
-            c.globalAlpha = fade * Math.sin(kk * Math.PI);
-            c.fillStyle = '#fff6a8';
-            star(c, x + Math.cos(a) * s * 1.0, yTop + Math.sin(a) * s * 0.5 - s * 0.2, s * 0.26, e.t * 2, 4, 0.35); c.fill();
+            c.globalAlpha = fade * Math.sin(kk * Math.PI) * 0.9;
+            put(c, spr('glint'), x + Math.cos(a) * s * 1.0, yTop + Math.sin(a) * s * 0.5 - s * 0.2, s * 0.9);
           }
+          c.globalCompositeOperation = 'source-over';
           break;
         }
       }

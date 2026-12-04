@@ -1,6 +1,6 @@
 // WebGL2 の レンダラ：3D モデルを ひかり・かげ・ぼけ つきで かく
 import { compile, tex2d, fbo, hexLin, clamp } from './glu.js';
-import { ITEM_VS, ITEM_FS, SHADOW_FS, FULL_VS, ENV_FS, POST_FS, BLUR_FS, COPY_FS, TILE_VS, TILE_FS } from './shaders.js';
+import { ITEM_VS, ITEM_FS, SHADOW_FS, FULL_VS, ENV_FS, POST_FS, BLUR_FS, COPY_FS, TILE_VS, TILE_FS, SHAFT_FS } from './shaders.js';
 
 const SH = 2048;        // かげの ちずの おおきさ
 const INST = 16;        // 1つ あたりの すうじの かず
@@ -17,7 +17,7 @@ export const LOOK0 = {
   back: { kind: 1, a: '#3f6a45', b: '#7f9c8a', wall: 3 },
   fog: { col: null, den: 0.02, start: 0 },
   cam: { fov: 38, kx: -0.25, ky: 0.55, ap: 0.25, tilt: 0, tiltY: 0.5, fish: 0, eye: 'rel', focusZ: 0 },
-  fx: { wet: 0, gobo: 0, goboScale: 1, caust: 0, rim: 0, mat: 0, room: 0 },
+  fx: { wet: 0, gobo: 0, goboScale: 1, caust: 0, rim: 0, mat: 0, room: 0, tx: 0, txAmt: 1, bounce: 1, shaft: 0 },
   grade: { exp: 0.7, con: 1.04, sat: 1.05, temp: 0, vig: 0.22, grain: 0.035, ca: 0.0, lift: 0, bloom: 0.25, sh: [0.5, 0.5, 0.5, 0], hi: [0.5, 0.5, 0.5, 0], round: 0, style: 0, paper: 0, wobble: 0 },
 };
 
@@ -39,6 +39,7 @@ export class Renderer {
     this.pBlur = compile(gl, FULL_VS, BLUR_FS, 'blur');
     this.pCopy = compile(gl, FULL_VS, COPY_FS, 'copy');
     this.pTile = compile(gl, TILE_VS, TILE_FS, 'tile');
+    this.pShaft = compile(gl, FULL_VS, SHAFT_FS, 'shaft');
     this.shTex = tex2d(gl, SH, SH, { ifmt: gl.DEPTH_COMPONENT24, fmt: gl.DEPTH_COMPONENT, type: gl.UNSIGNED_INT, compare: true });
     this.shFbo = fbo(gl, null, this.shTex);
     this.instBuf = gl.createBuffer();
@@ -219,11 +220,12 @@ export class Renderer {
     this.w = w; this.h = h;
     this.cv.width = w; this.cv.height = h;
     const del = (f) => { if (!f) return; gl.deleteFramebuffer(f.f); if (f.color) gl.deleteTexture(f.color.t); if (f.depth) gl.deleteTexture(f.depth.t); };
-    del(this.fScene); del(this.fCopy); del(this.fBlur);
+    del(this.fScene); del(this.fCopy); del(this.fBlur); del(this.fShaft);
     this.fScene = this.mkTarget(w, h);
     if (!this.fScene.ok) { this.floatRT = false; del(this.fScene); this.fScene = this.mkTarget(w, h); }
     this.fCopy = this.mkTarget(w, h, false);
     this.fBlur = this.mkTarget(Math.max(2, w >> 1), Math.max(2, h >> 1), false);
+    this.fShaft = fbo(gl, tex2d(gl, Math.max(2, w >> 2), Math.max(2, h >> 2)), null);
     if (!this.fLens) {
       const L = 512;
       this.fLens = this.mkTarget(L, L);
@@ -421,7 +423,8 @@ export class Renderer {
       return { oblique: true, shx: lc.shx || 0, shy: lc.shy != null ? lc.shy : -0.5, zn: Hv * 8, zf: -Hv * 40, depth: o.depth };
     }
     if (o.tele) { const D = Hv * 30; return { D, ex: cam.x - D * 0.12, ey: Math.min(cam.y - D * 0.1, -Hv * 0.006), depth: o.depth }; }
-    const D = Hv / (2 * Math.tan(lc.fov * Math.PI / 360));
+    let D = Hv / (2 * Math.tan(lc.fov * Math.PI / 360));
+    if (lc.zf) D = Math.max(D, lc.zf / 0.14);     // てまえに とびだす ぶぶんが おおきく みえすぎない ように
     const ex = cam.x + (lc.kx || 0) * Wv / 2;
     let ey;
     if (lc.eye === 'world' && lc.eyeY != null) ey = clamp(lc.eyeY, cam.y - Hv * 0.85, cam.y + Hv * 0.75);
@@ -446,6 +449,7 @@ export class Renderer {
     gl.uniform4f(u.u_fx, this.time, fx.wet, fx.gobo, fx.caust);
     gl.uniform4f(u.u_fx2, (fx.goboScale || 1) * S.Hv * 0.22, fx.mat, fx.rim, S.Hv);
     gl.uniform4f(u.u_fx3, look.fog.start || 0, look.sky.cloud, look.sky.stars || 0, fx.room || 0);
+    gl.uniform4f(u.u_tx, fx.tx || 0, fx.txAmt == null ? 1 : fx.txAmt, 0, 0);
     if (u.u_shTex) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shTex.t); gl.uniform1i(u.u_shTex, 0); }
   }
 
@@ -532,7 +536,8 @@ export class Renderer {
     const gA = hexLin(look.gnd.a), gB = hexLin(look.gnd.b), gC = hexLin(look.gnd.c);
     // じめんからの てりかえし
     const up = Math.max(0.05, Math.sin(el));
-    const gndB = [0, 1, 2].map((i) => (gA[i] + gB[i]) * 0.5 * (sunCol[i] * up * 0.32 + (zen[i] + hor[i]) * 0.25));
+    const bnc = look.fx.bounce == null ? 1 : look.fx.bounce;
+    const gndB = [0, 1, 2].map((i) => (gA[i] + gB[i]) * 0.5 * (sunCol[i] * up * 0.32 + (zen[i] + hor[i]) * 0.25) * bnc);
     const fog = look.fog.col ? look.fog.col : [0, 1, 2].map((i) => hor[i] * 0.9 + sunCol[i] * 0.04);
     return { C, cm, L, sm, sunCol, zen, hor, gndB, fog, gA, gB, gC, Hv: vh / cam.z, shStr: (opt && opt.noShadow) ? 0 : (s.shadow != null ? s.shadow : 1) };
   }
@@ -646,6 +651,22 @@ export class Renderer {
     gl.uniform1f(this.pBlur.u.u_maxR, src.h * 0.028);
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // ひかりの すじ
+    let shaft = 0;
+    if (mode === 1 && look.fx.shaft > 0 && !S.C.oblique) {
+      const m = S.cm.m, L = S.L;
+      const wc = m[11] * L[2];
+      if (wc > 1e-6) {
+        const su = (m[0] * L[0] + m[8] * L[2]) / wc * 0.5 + 0.5, sv = (m[5] * L[1] + m[9] * L[2]) / wc * 0.5 + 0.5;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fShaft.f);
+        gl.viewport(0, 0, this.fShaft.w, this.fShaft.h);
+        gl.useProgram(this.pShaft.p);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.depth.t); gl.uniform1i(this.pShaft.u.u_depth, 0);
+        gl.uniform4f(this.pShaft.u.u_sun, su, sv, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        shaft = look.fx.shaft;
+      }
+    }
     // しあげ
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null);
     const dw = dst ? dst.w : this.w, dh = dst ? dst.h : this.h;
@@ -654,7 +675,9 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.color.t); gl.uniform1i(p.u.u_tex, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, blurF.color.t); gl.uniform1i(p.u.u_blur, 1);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, src.depth.t); gl.uniform1i(p.u.u_depth, 2);
-    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.fLensOut.color.t); gl.uniform1i(p.u.u_lens, 3);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, mode === 1 ? this.fLensOut.color.t : this.white.t); gl.uniform1i(p.u.u_lens, 3);   // じぶんへ かく ときは つながない
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.fShaft ? this.fShaft.color.t : this.white.t); gl.uniform1i(p.u.u_shaft, 4);
+    gl.uniform4f(p.u.u_shaftC, S.sunCol[0] * shaft * 0.5, S.sunCol[1] * shaft * 0.5, S.sunCol[2] * shaft * 0.5, shaft);
     gl.uniform4f(p.u.u_res, dw, dh, 1 / dw, 1 / dh);
     gl.uniform4f(p.u.u_g1, g.exp, g.con, g.sat, g.temp);
     gl.uniform4f(p.u.u_g2, plain ? 0 : g.vig, mode === 3 ? 0 : g.grain, plain ? 0 : g.ca, plain ? 0 : (lc.fish || 0));

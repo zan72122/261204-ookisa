@@ -9,7 +9,7 @@ import { drawBg } from './bg.js';
 import { unlock, sfx, say, setMuted, isMuted } from './audio.js';
 import { Co, clamp, lerp, TAU } from './util.js';
 import { Renderer } from './gl/renderer.js';
-import { ICON_LOOK, TITLE_LOOK, lookForShow, motionForShow } from './style.js';
+import { ICON_LOOK, TITLE_LOOK, lookForShow, motionForShow, tickLook } from './style.js';
 import './show_gl.js';
 
 const Q = new URLSearchParams(location.search);
@@ -123,7 +123,7 @@ g.startShow = function (a, b, mode, opts) {
   const seed = Q.get('seed') ? +Q.get('seed') : (Math.random() * 1e9) | 0;
   g.lastPair = [a, b];
   g.show = new Show(g, a, b, mode || autoMode(a, b), seed, opts);
-  if (GL) { g.look = lookForShow(g.show); g.show.motion = motionForShow(g.show); g.R.lookId++; }
+  if (GL) { g.look = lookForShow(g.show); g.look.cam.zf = g.show.nearDepth(g.R); g.show.motion = motionForShow(g.show); g.R.lookId++; }
   g.ui.shelfT = 0;
 };
 
@@ -290,6 +290,7 @@ function update(dt) {
   g.co.update(dt);
   if (g.show) g.show.update(dt);
   g.fx.update(dt);
+  if (GL) { if (g.show && g.look) tickLook(g.look, g.cam, g.t); else { g.cam.ax = 0; g.cam.ay = 0; } }
   g.cam.update(dt);
   g.ui.update(dt);
   // おわったら たなを だす
@@ -413,11 +414,16 @@ function drawGLFrame() {
   const stage = !g.show;
   if (stage) g.cam.frame(STAGE, { snap: g.state === 'title' || !g.stageSet, speed: 3 });
   g.stageSet = stage;
-  R.begin(g.cam, stage ? TITLE_LOOK : g.look, g.t);
-  if (stage) drawTitleGL(R);
-  else g.show.drawGL(R);
-  g.fx.drawGL(R, g.cam);
-  R.end();
+  // コマどり（ストップモーション）の ばめんは、1びょうに 12まい だけ かく
+  const fps = !stage && g.look.dyn ? g.look.dyn.fps : 0, now = performance.now();
+  if (!fps || now - (g.glAt || 0) >= 1000 / fps - 4 || g.glFor !== g.show) {
+    g.glAt = now; g.glFor = g.show;
+    R.begin(g.cam, stage ? TITLE_LOOK : g.look, g.t);
+    if (stage) drawTitleGL(R);
+    else g.show.drawGL(R);
+    g.fx.drawGL(R, g.cam);
+    R.end();
+  }
   if (g.state === 'title') drawTitleOver();
   else {
     if (g.show) {

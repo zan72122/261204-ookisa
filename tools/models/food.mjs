@@ -25,8 +25,8 @@ const apple = (() => {
   const cx = 42.5, cy = 52;
   // うえと したが くぼんだ まる
   let base = S.blend(7,
-    S.ellipsoid(cx, cy - 2, 0, 41, 36.5, 40),
-    S.ellipsoid(cx, cy + 12, 0, 32.5, 26.5, 31.5));
+    S.ellipsoid(cx, cy - 2, 0, 42, 36.5, 41),
+    S.ellipsoid(cx, cy + 12, 0, 33, 26.5, 32));
   base = S.ssub(10, base, S.ellipsoid(cx, cy - 41, 0, 12, 10, 12));
   base = S.ssub(6, base, S.sphere(cx, cy + 42, 0, 5.5));
   // おしりの 5つの こぶ と、わずかな いびつさ
@@ -96,7 +96,7 @@ const apple = (() => {
 const pudding = (() => {
   const cx = 67.5;
   // だいけい を まわした かたち。じぶんの おもさで すこし すそが ひろがる。うえの かどは まるく、そこは たいら
-  const PR = [[8.5, 36.4], [40, 42.6], [72, 49.7], [100, 57.6], [122, 63.6]];
+  const PR = [[8.5, 37.4], [40, 43.7], [72, 50.9], [100, 58.9], [122, 65]];
   const prof = S.poly2([-60, 8.5, ...PR.flatMap(([y, r]) => [r, y]), -60, 122]);
   const body = S.sinter(3.5, S.lathe(cx, 0, prof, 7), S.plane(0, 1, 0, 104.5));
   const sideR = (y) => {                                                  // よこの めんの はんけい
@@ -112,7 +112,15 @@ const pudding = (() => {
   const drips = S.sinter(1.2, S.blend(3,
     drip(-1.22, 13, 2.4), drip(-0.72, 30, 2.9), drip(-0.3, 9, 2.3), drip(0.18, 21, 2.7), drip(0.7, 8, 2.3), drip(1.2, 26, 2.8),
     drip(1.95, 17, 2.6), drip(2.8, 11, 2.4), drip(-2.0, 20, 2.7), drip(-2.7, 10, 2.4)), S.round(body, 1.5));
-  const caramel = S.blend(4, cap, drips);
+  // たれた すじは こまかい メッシュ だけ（あらい メッシュでは ちぎれる ので）。カラメルの したの プリンは すこし ひっこめて、すけて でない ように
+  const dripPart = S.inter(S.blend(4, cap, drips), S.plane(0, -1, 0, -6.5));
+  const custard = (x, y, z) => { const e = edgeY(x, z); return body(x, y, z) + 1.3 * S.sstep(e + 1.5, e - 2.5, y); };
+  const caramelCol = (x, y, z) => {
+    const r = hypot(x - cx, z);
+    const sideT = S.sstep(7, 14, y);                                         // よこに たれた ぶんは うすくて あかるい
+    const c = S.mix(S.mix('#260c02', '#4a2009', S.sstep(15, 43, r)), '#7c3b0f', sideT);
+    return S.mix(c, '#9a5216', S.sstep(16, 34, y) * 0.6);
+  };
   return {
     id: 'pudding', depth: 135,
     mats: {
@@ -121,7 +129,7 @@ const pudding = (() => {
     },
     parts: [
       {
-        name: 'custard', mat: 'custard', sdf: body,
+        name: 'custard', mat: 'custard', sdf: custard,
         color: (x, y, z) => {
           const e = edgeY(x, z);
           let c = S.mix('#f3d070', '#edc45a', S.sstep(20, 100, y));
@@ -129,15 +137,8 @@ const pudding = (() => {
           return S.mix(c, '#f9e09a', (S.fbm(x * 0.05, y * 0.05, z * 0.05, 2) - 0.5) * 0.5);
         },
       },
-      {
-        name: 'caramel', mat: 'caramel', sdf: caramel,
-        color: (x, y, z) => {
-          const r = hypot(x - cx, z);
-          const sideT = S.sstep(7, 14, y);                                   // よこに たれた ぶんは うすくて あかるい
-          const c = S.mix(S.mix('#260c02', '#4a2009', S.sstep(15, 43, r)), '#7c3b0f', sideT);
-          return S.mix(c, '#9a5216', S.sstep(16, 34, y) * 0.6);
-        },
-      },
+      { name: 'caramel', mat: 'caramel', sdf: cap, color: caramelCol },
+      { name: 'drips', mat: 'caramel', sdf: dripPart, color: caramelCol, hiOnly: true },
     ],
   };
 })();
@@ -210,7 +211,7 @@ const icecream = (() => {
 
 // ============================================================ コップの みず（はこ 70×100、なか x7..63 y16..91）
 const cup = (() => {
-  const cx = 35, LID = 16.4;
+  const cx = 35, LID = 15.5, WY = 14.6;
   // そとがわ：そこの かどが まるい、わずかに すぼまった つつ
   const outer0 = S.lathe(cx, 0, S.poly2([-50, -12, 31.4, -12, 27.9, 96, -50, 96]), 3.5);
   const cavP = S.poly2([-50, -14, 28.6, -14, 25.7, 88, -50, 88]);
@@ -218,10 +219,10 @@ const cup = (() => {
   // ガラス：みずの おもてより うえは うすい かべ（ふちは すこし ふとく）、したは そとがわの めんだけ
   //（あらい メッシュでは うすい かべが つくれない ので、みずに かくれる ところは なかを ぬかない）
   const band = S.blend(1.2, S.sub(S.inter(outer0, S.inter(S.plane(0, -1, 0, -2), S.plane(0, 1, 0, LID))), cavity), S.torus(cx, 2.3, 0, 32.9, 1.9));
-  const lower = S.inter(outer0, S.plane(0, -1, 0, -LID));
+  const lower = S.ssub(1.5, S.inter(outer0, S.plane(0, -1, 0, -LID)), S.ellipsoid(cx, 100.6, 0, 27, 2.6, 27));      // そこは すこし へこむ
   // みず：ガラスの うちがわ いっぱい（すこし ガラスに くいこませて すきまを なくす）
   const water0 = S.lathe(cx, 0, cavP, 3.9);
-  const water = S.blend(1.5, S.inter(water0, S.plane(0, -1, 0, -15)), S.torus(cx, 15.4, 0, 30.9, 1.3));
+  const water = S.blend(1.5, S.inter(water0, S.plane(0, -1, 0, -WY)), S.torus(cx, WY + 0.4, 0, 30.9, 1.3));
   const baseCore = S.cyl(cx, 92.6, 0, cx, 98.6, 0, 29.2, 2.2);
   return {
     id: 'cup', depth: 70, res: { hi: 100, lo: 44 },
@@ -236,7 +237,7 @@ const cup = (() => {
       { name: 'base', mat: 'base', sdf: baseCore, noAO: true, res: 0.7 },
       {
         name: 'water', mat: 'water', sdf: water, noAO: true, res: 0.5,
-        color: (x, y, z, nx, ny) => (ny < -0.6 ? '#a8dcf6' : S.mix('#86cbf2', '#4aa6e6', S.sstep(15, 92, y))),
+        color: (x, y, z, nx, ny) => (ny < -0.6 ? '#a8dcf6' : S.mix('#86cbf2', '#4aa6e6', S.sstep(WY, 92, y))),
       },
     ],
   };
@@ -249,13 +250,13 @@ const bucket = (() => {
   const outer = S.cone(cx, 19.5, 0, cx, 120, 0, Ro(19.5), Ro(120));
   const WALL = 6.6;                                             // あらい メッシュでも あなが あかない あつさ
   const rim = (x, y, z) => hypot(max(abs(hypot(x - cx, z) - 56.3) - 2.7, 0), y - 20.9) - 3;      // まるく まいた ふち
-  const cavity = S.cone(cx, 8, 0, cx, 114, 0, Ro(8) - WALL, Ro(114) - WALL);
+  const cavity = S.cone(cx, 8, 0, cx, 115.6, 0, Ro(8) - WALL, Ro(115.6) - WALL);
   const lug = S.mirrorX(S.ellipsoid(cx + Ro(27) + 0.4, 27, 0, 3.2, 5.6, 5.6), cx);            // とっての つけね
   const body = S.sub(S.blend(3, outer, rim, S.torus(cx, 32, 0, Ro(32) - 0.9, 2.5), S.torus(cx, 117.4, 0, 44.4, 2.5), lug), cavity);
   // とって（はりがね）：よこの つけねから うえへ アーチ
   const hp = [];
   for (let i = 0; i <= 32; i++) { const t = i / 32 * PI; hp.push([cx - 60.6 * cos(t), 26.5 - 22.3 * sin(t), 0]); }
-  const water = (x, y, z) => max(S.cone(cx, 20, 0, cx, 44, 0, Ro(20) - WALL + 1.2, Ro(44) - WALL + 1.2)(x, y, z), 26.5 + ripple(x - 50, z + 20, 0.42, 0.4) - y);
+  const water = (x, y, z) => max(S.cone(cx, 20, 0, cx, 44, 0, Ro(20) - WALL + 3.4, Ro(44) - WALL + 3.4)(x, y, z), 26.5 + ripple(x - 50, z + 20, 0.42, 0.4) - y);
   return {
     id: 'bucket', depth: 128, res: { hi: 76, lo: 30 },
     mats: {
@@ -276,50 +277,34 @@ const bucket = (() => {
 // ============================================================ おふろ（はこ 250×100、なか x18..232 y20..86）
 const bathtub = (() => {
   const cx = 125;
-  const outer = prism(cx, 119, 56.5, 34, 17, 93, 10, 0.08);
+  const outer = prism(cx, 119, 56.5, 34, 17, 93, 16, 0.065);
   const rimC = plan(cx, 116, 53.9, 31);
   const rim = (x, y, z) => hypot(max(abs(rimC(x, z)) - 5, 0), y - 19.2) - 3.7;       // まるく まいた ふち
-  const cavity = prism(cx, 107.5, 45.4, 25, -20, 86, 13, 0.044, 20);
+  const cavity = prism(cx, 108.2, 46.2, 28, -20, 86, 10, 0.03, 20);
   const tub = S.sub(S.blend(5, outer, rim), cavity);
   // ねこあし
   const foot = S.mirrorZ(S.mirrorX(S.blend(3.5,
     S.ellipsoid(cx + 91, 95, 38.5, 6.8, 5, 6.8),
     S.capsule(cx + 91, 93, 38.5, cx + 101, 80, 44.5, 3.8, 5.6)), cx));
-  const water = (x, y, z) => max(prism(cx, 108.6, 46.5, 26, 10, 44, 0, 0.044, 20)(x, y, z), 21 + ripple(x, z, 0.2, 0.55) - y);
+  const water = (x, y, z) => max(prism(cx, 112.5, 50.5, 32, 10, 44, 0, 0.03, 20)(x, y, z), 21 + ripple(x, z, 0.27, 0.6) - y);
   // じゃぐち
   const sp = [[241, 17, 0], [241, 9, 0], [239.8, 5.2, 0], [236.5, 3.2, 0], [226, 2.9, 0], [220, 3.6, 0], [216.6, 6, 0], [215.6, 10.5, 0]];
   const taps = S.mirrorZ(S.union(
     S.cyl(241, 17, 14, 241, 9.5, 14, 2, 0.5), S.ellipsoid(241, 7.8, 14, 4.4, 2, 4.4),
     S.cyl(241, 17.5, 0, 241, 15, 0, 4, 0.6)));
-  // あわ：ちいさな たまを たくさん よせあつめる
-  const foam = (() => {
-    let seed = 7;
-    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    const heap = (n, x0, z0, rx, rz, h, r0, r1) => {
-      const fs = [];
-      for (let i = 0; i < n; i++) {
-        const a = rnd() * 2 * PI, d = Math.sqrt(rnd()), r = r0 + (r1 - r0) * rnd();
-        fs.push(S.sphere(x0 + cos(a) * d * rx, 21.5 - r * 0.5 - h * (1 - d * d) * rnd(), z0 + sin(a) * d * rz, r));
-      }
-      return S.blend(3.2, fs);
-    };
-    return S.union(heap(30, 48, -2, 25, 30, 11, 3.6, 6.6), heap(8, 154, 12, 11, 10, 3, 3, 4.8));
-  })();
   return {
     id: 'bathtub', depth: 125, res: { hi: 100, lo: 40 },
     mats: {
       enamel: { col: '#f6f5f0', rough: 0.2, coat: 1 },
       brass: { col: '#c9a046', rough: 0.28, metal: 1 },
-      foam: { col: '#fdfdfb', rough: 0.55, sss: 0.7, sheen: 0.3, bump: 'scale', bs: 2.6, bk: 0.7 },
-      water: { col: '#7fd6d8', rough: 0.05, glass: 1 },
+      water: { col: '#63cbd8', rough: 0.05, glass: 1 },
     },
     parts: [
       { name: 'tub', mat: 'enamel', sdf: tub },
       { name: 'feet', mat: 'brass', sdf: foot, res: 1.6 },
       { name: 'spout', mat: 'brass', tube: { pts: sp, rad: 2.5, sides: 10 } },
       { name: 'taps', mat: 'brass', sdf: taps, res: 3 },
-      { name: 'foam', mat: 'foam', sdf: foam, res: 1.5 },
-      { name: 'water', mat: 'water', sdf: water, noAO: true, res: 0.6 },
+      { name: 'water', mat: 'water', sdf: water, noAO: true, res: 0.8 },
     ],
   };
 })();
@@ -329,7 +314,7 @@ const pool = (() => {
   const HZ = 103.5, IZ = 88.5;
   const basin = S.sub(S.box2(1.5, 6.5, -HZ, 398.5, 80, HZ, 2), S.box2(16, -30, -IZ, 384, 66, IZ, 2.5));
   const coping = S.sub(S.box2(0.5, 4.6, -HZ - 1, 399.5, 10.5, HZ + 1, 1.6), S.box2(14.4, -30, -IZ + 1.6, 385.6, 40, IZ - 1.6, 1.2));
-  const water = (x, y, z) => max(S.box2(15, 0, -IZ - 1, 385, 34, IZ + 1)(x, y, z), 11.4 + ripple(x, z, 0.2, 0.7) - y);
+  const water = (x, y, z) => max(S.box2(10, 0, -IZ - 6, 390, 34, IZ + 6)(x, y, z), 11.4 + ripple(x, z, 0.2, 0.7) - y);
   const lanes = [-74.2, -44.5, -14.8, 14.8, 44.5, 74.2], ropesZ = [-59.3, -29.7, 0, 29.7, 59.3];
   const parts = [
     {
@@ -342,7 +327,7 @@ const pool = (() => {
       },
     },
     { name: 'coping', mat: 'stone', sdf: coping, res: 2, bounds: [-2, -8, -107, 402, 21.5, 107] },
-    { name: 'water', mat: 'water', sdf: water, noAO: true, bounds: [13, -20, -91, 387, 60, 91] },
+    { name: 'water', mat: 'water', sdf: water, noAO: true, bounds: [8, -20, -96, 392, 60, 96] },
   ];
   // そこの コースの せん（4かくい ぼうを うめる）
   for (const zc of lanes) {
@@ -363,9 +348,9 @@ const pool = (() => {
   const ladder = (zc, s) => {
     const X = (d) => (s > 0 ? 400 - d : d);
     for (const z of [zc - 4, zc + 4]) {
-      parts.push({ name: 'rail', mat: 'chrome', tube: { pts: [[X(7), 5.5, z], [X(7), 3.2, z], [X(8.6), 1.5, z], [X(11.5), 1.5, z], [X(13.4), 3.2, z], [X(13.6), 8, z], [X(13.6), 46, z]], rad: 1.2, sides: 6 } });
+      parts.push({ name: 'rail', mat: 'chrome', tube: { pts: [[X(6.5), 5.2, z], [X(6.5), 3.6, z], [X(7.5), 2.1, z], [X(9.5), 1.4, z], [X(14.5), 1.4, z], [X(16.5), 2.1, z], [X(17.5), 3.6, z], [X(17.5), 46, z]], rad: 1.2, sides: 6 } });
     }
-    for (const y of [18, 28, 38]) parts.push({ name: 'rung', mat: 'chrome', tube: { pts: [[X(13.6), y, zc - 4], [X(13.6), y, zc + 4]], rad: 0.9, sides: 5 } });
+    for (const y of [18, 28, 38]) parts.push({ name: 'rung', mat: 'chrome', tube: { pts: [[X(17.5), y, zc - 4], [X(17.5), y, zc + 4]], rad: 0.9, sides: 5 } });
   };
   ladder(72, 1); ladder(-72, -1);
   // とびこみだい

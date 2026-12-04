@@ -50,7 +50,7 @@ const { chromium } = require('playwright');
         if (tag === tags[tags.length - 1]) console.log(sp, JSON.stringify(info || r), '→', JSON.stringify(r));
       }
     }
-    const st = await p.evaluate(() => (__g.R ? JSON.stringify(__g.R.stats) : ''));
+    const st = await p.evaluate(() => (__g.R ? JSON.stringify(__g.R.stats) : '') + (__g.look && __g.look.names ? ' ' + __g.look.names.join('/') : ''));
     console.log('  stats', st);
     await p.close();
   }

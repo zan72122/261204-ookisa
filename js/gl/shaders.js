@@ -17,6 +17,7 @@ uniform vec4 u_fog;      // rgb, a: こさ（がめんの たかさ あたり）
 uniform vec4 u_fx;       // x: じかん y: ぬれ z: こもれび w: コースティクス
 uniform vec4 u_fx2;      // x: こもれびの おおきさ y: そざいの スタイル z: リムライト w: がめんの たかさ（ワールド）
 uniform vec4 u_fx3;      // x: フォグの はじまり y: そらの くも z: ほしぞら w: ふんいき（0 そと 1 へや）
+uniform vec4 u_tx;       // しつかんの きょうちょう: しゅるい（1 すけ 2 ぬれ 3 ざらざら 4 せんい 5 くっせつ 6 こな 7 きんぞく 8 ふるび）, つよさ, -, -
 
 const float PI = 3.14159265;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -259,6 +260,38 @@ void main(){
   else if (style > 1.5 && style < 2.5) { m.coat = max(m.coat, .3); m.rough = mix(m.rough, .38, .5); alb = mix(vec3(dot(alb, vec3(.3,.5,.2))), alb, 1.18); bk *= .45; }
   else if (style > 2.5 && style < 3.5) { m.rough = max(m.rough, .7); m.coat *= .3; m.metal *= .5; bk *= 1.2; }
   else if (style > 3.5) { bk *= 1.6; m.rough *= .85; }
+  int tx = int(u_tx.x + .5); float ta = u_tx.y;
+  float txf = clamp(1. / (fwm * 1.2) - .25, 0., 1.);     // ちいさく うつる ときは よわく
+  if (tx == 1) { m.sss = clamp(m.sss * 1.6 + .07 * (1. - m.metal) * ta, 0., 1.); m.thin = clamp(m.thin * 1.4 + .12 * ta * step(.05, m.sss), 0., 1.); }
+  else if (tx == 3) {
+    float g = fbm2(v_mp * 1.3);
+    alb *= 1. - .25 * ta * g * txf; m.rough = mix(m.rough, 1., .5 * ta); m.coat *= 1. - .75 * ta; bk *= 1. + .8 * ta;
+    N = bumpN(N, v_P, fbm2(v_mp * .8 + 4.), .8 * ta * ws * txf);
+  } else if (tx == 4) {
+    if (m.metal < .5 && !glass) {
+      float fk = (.2 + .8 * smoothstep(.1, .3, m.sheen)) * ta;        // ぬの・け の そざいほど つよく
+      m.sheen = max(m.sheen, .6 * fk); m.rough = max(m.rough, mix(m.rough, .72, fk)); m.coat *= 1. - .7 * fk;
+      float f = vnoise(vec3(v_mp.x * 2.6, v_mp.y * .45, v_mp.z * 2.6)) * .6 + vnoise(v_mp * 5.) * .4;
+      N = bumpN(N, v_P, f, .9 * fk * ws * txf);
+      alb *= 1. - .12 * fk * (1. - f) * txf;
+    }
+  } else if (tx == 6) {
+    float up = clamp(-N.y * .5 + .5, 0., 1.);
+    float d = smoothstep(.3, .85, up * .75 + fbm2(v_mp * .13) * .5) * ta;
+    alb = mix(alb, vec3(.72, .68, .6) * (.6 + .6 * dot(alb, vec3(.33))), d * .65);
+    m.rough = mix(m.rough, 1., .7 * ta); m.coat *= 1. - ta; m.metal *= 1. - .5 * d; m.sheen += .3 * ta;
+  } else if (tx == 7) {
+    if (m.metal > .5) { m.rough *= mix(1., .5, ta); N = bumpN(N, v_P, vnoise(vec3(v_mp.x * .04, v_mp.y * 5., v_mp.z * 5.)), .12 * ta * ws * txf); }
+    else m.coat = max(m.coat, .45 * ta * (1. - m.rough));
+  } else if (tx == 8) {
+    float dirt = fbm3(v_mp * .09 + 3.), cav = 1. - m.ao;
+    float k = clamp(smoothstep(.42, .72, dirt) * .55 + cav * 1.3, 0., 1.) * ta;
+    alb = mix(alb, alb * vec3(.5, .42, .33) + vec3(.02, .015, .01), k);
+    alb = mix(alb, vec3(dot(alb, vec3(.3, .5, .2))), .28 * ta);
+    if (m.metal > .5) { float rust = smoothstep(.58, .78, fbm3(v_mp * .17 + 11.) + cav * .6) * ta; alb = mix(alb, vec3(.3, .12, .045), rust); m.metal *= 1. - rust; m.rough = mix(m.rough, .92, rust); }
+    m.rough = clamp(m.rough + .22 * k + .08 * ta, 0., 1.); m.coat *= 1. - .8 * ta;
+    N = bumpN(N, v_P, dirt, .35 * ta * ws * txf);
+  }
   if (bump > 0 && bk > 0.) {
     float fade = clamp(v_mD.y / (fwm * 2.5) - .4, 0., 1.);
     if (fade > 0.) { float h = bumpH(bump, v_mp, v_mD.y); N = bumpN(N, v_P, h, bk * v_mD.y * ws * .35 * fade); }
@@ -268,6 +301,8 @@ void main(){
   alb = mix(alb, alb * vec3(1.25, .5, .45), v_inst.z * clamp(m.sss * 2., 0., 1.));
   float wet = clamp(u_fx.y + v_inst.w, 0., 1.);
   alb *= mix(1., .62, wet * (1. - m.metal)); m.rough = mix(m.rough, .1, wet * .85); m.coat = max(m.coat, wet * .7);
+  { float df = clamp(1. / (fwm * 1.1) - .55, 0., 1.);     // しずく：おおきく うつる ときだけ
+    if (wet > .05 && df > 0. && !glass) { vec3 dv = voro(v_mp * .085); float dr = .16 + .2 * dv.z; N = bumpN(N, v_P, smoothstep(dr, dr * .25, dv.x), 1.1 * wet * ws * df * step(.35, dv.z)); } }
   m.alb = alb;
   float sh = shadowAt(v_P, N, gl_FragCoord.xy) * gobo(v_P);
   vec3 c = lit(v_P, N, V, m, sh);
@@ -285,7 +320,10 @@ void main(){
   if (v_mD.w > .5) {
     // ガラス・みず：うしろを ゆがめて うつす
     vec2 uv = gl_FragCoord.xy / u_res;
-    vec4 bk = texture(u_scene, uv + N.xy * vec2(-1., 1.) * .035 * (1. - ndv * .5));
+    float rk = tx == 5 ? 1. + 1.6 * ta : 1.;
+    vec2 ro = N.xy * vec2(-1., 1.) * .035 * (1. - ndv * .5) * rk;
+    vec4 bk = texture(u_scene, uv + ro);
+    if (tx == 5) { bk.r = texture(u_scene, uv + ro * 1.18).r; bk.b = texture(u_scene, uv + ro * .84).b; }
     vec3 back = mix((u_hor * .7 + u_zen * .3 + u_gnd * .4), bk.rgb, bk.a);
     float F = .04 + .96 * pow(1. - ndv, 4.);
     vec3 tint = mix(vec3(1.), alb * 1.6, .55);
@@ -496,8 +534,18 @@ void main(){
     vec3 gr = (r1 * dh.x + r2 * dh.y) * sign(det);
     N = normalize(abs(det) * N - gr * fw * 1.6 * hs);
     Mat m; m.alb = g.alb; m.rough = g.rough; m.metal = 0.; m.sheen = g.sheen; m.sss = 0.; m.coat = g.coat; m.ao = 1.; m.thin = 0.; m.emit = 0.;
-    float wet = u_fx.y;
-    m.alb *= mix(1., .55, wet); m.rough = mix(m.rough, .07, wet); m.coat = max(m.coat, wet);
+    int tx = int(u_tx.x + .5); float ta = u_tx.y;
+    // ぬれた じめん：ところどころに みずたまり
+    float pud = multi(P.xz + 55., fw, u_zr.z * .25, u_zr.z * 3.5, 21.);
+    float wet = u_fx.y * mix(.55, 1., smoothstep(.42, .58, pud));
+    float pool = smoothstep(.5, .62, pud) * u_fx.y;
+    m.alb *= mix(1., .5, wet); m.rough = mix(m.rough, .05, wet); m.coat = max(m.coat, wet);
+    N = normalize(mix(N, vec3(0., -1., 0.), pool * .9));
+    if (tx == 3) { m.rough = mix(m.rough, 1., .5 * ta); m.coat *= 1. - .7 * ta; N = normalize(N - gr * fw * 1.6 * hs * ta); }
+    else if (tx == 6) { float d = smoothstep(.3, .7, multi(P.xz + 9., fw, u_zr.z * .05, u_zr.z * 2., 5.)) * ta; m.alb = mix(m.alb, vec3(.74, .7, .62) * (.5 + .8 * dot(m.alb, vec3(.33))), d * .6 + .15 * ta); m.rough = 1.; m.coat = 0.; m.sheen += .2 * ta; }
+    else if (tx == 8) { float st = multi(P.xz + 3., fw, u_zr.z * .08, u_zr.z * 3., 8.); float k = smoothstep(.45, .75, st) * ta; m.alb = mix(m.alb, m.alb * vec3(.5, .45, .36), k * .7); m.alb = mix(m.alb, vec3(dot(m.alb, vec3(.33))), .2 * ta); m.coat *= 1. - .8 * ta; m.rough = clamp(m.rough + .2 * ta, 0., 1.); }
+    else if (tx == 4) { m.sheen = max(m.sheen, .2 * ta); }
+    else if (tx == 7) { m.coat = max(m.coat, .25 * ta); }
     vec3 V = viewDir(P);
     float sh = shadowAt(P, vec3(0., -1., 0.), gl_FragCoord.xy) * gobo(P);
     float dk = 0., edge = 0.;
@@ -580,6 +628,8 @@ uniform vec4 u_g6;            // スタイル（0 なし 1 ずかん 2 けんび
 uniform vec4 u_dof;           // ひらき, チルトシフトの つよさ, ピントの y(0..1), D
 uniform vec4 u_zr;            // zclip a, b, へいこう, -
 uniform vec4 u_lensP;         // x, y, r（px）, つよさ
+uniform sampler2D u_shaft;    // ひかりの すじ
+uniform vec4 u_shaftC;        // rgb いろ × つよさ
 out vec4 o_col;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec3 aces(vec3 x){ return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
@@ -619,6 +669,7 @@ void main(){
   // にじみ（ブルーム）
   vec3 bl = texture(u_blur, uv).rgb;
   c += max(bl - 1.1, 0.) * u_g5.y;
+  if (u_shaftC.a > 0.) c += texture(u_shaft, uv).r * u_shaftC.rgb;
   c *= u_g1.x;
   // いろおんど
   c *= mix(vec3(1.), vec3(1.12, 1., .86), u_g1.w);
@@ -750,4 +801,28 @@ void main(){
   c *= mix(.6, 1., sh);
   c = fogged(c, v_P);
   o_col = vec4(c, v_par.x);
+}`;
+
+// ひかりの すじ（たいせきこう）：たいようへ むかって そらが みえる わりあいを たしあわせる
+export const SHAFT_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_depth;
+uniform vec4 u_sun;      // たいようの いち(uv), -, -
+out vec4 o_col;
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+void main(){
+  vec2 d = u_sun.xy - v_uv;
+  float L = length(d);
+  const int N = 22;
+  float j = hash12(gl_FragCoord.xy), acc = 0., w = 1., ws = 0.;
+  for (int i = 0; i < N; i++) {
+    float t = (float(i) + j) / float(N);
+    vec2 uv = v_uv + d * t * .95;
+    float v = (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) ? .7 : step(.9999995, texture(u_depth, uv).r);
+    acc += v * w; ws += w; w *= .96;
+  }
+  acc /= ws;
+  float here = step(.9999995, texture(u_depth, v_uv).r);
+  o_col = vec4(vec3(acc * exp(-L * 1.5) * mix(1., .55, here)), 1.);
 }`;

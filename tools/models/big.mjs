@@ -390,7 +390,7 @@ const rocket = (() => {
     return { name: 'hoop', mat, tube: { pts, rad, sides: 4, caps: false } };
   };
   const hoops = [
-    hoop('dark', CX, 0, RF, 64.2, 2.2, 0.25), hoop('dark', CX, 0, RC, 110.4, 3.6), hoop('dark', CX, 0, RC, 149.4, 3.6), hoop('dark', CX, 0, RC, 118.6, 3.6),
+    hoop('dark', CX, 0, RF, 64.2, 2.2, 0.25), hoop('dark', CX, 0, RC, 110.4, 3.6), hoop('dark', CX, 0, RC, 146.6, 3.6, 0.7), hoop('dark', CX, 0, RC, 121.4, 3.6, 0.7), hoop('dark', CX, 0, RC, 276.6, 3, 0.7),
     ...BPOS.flatMap(([x, z]) => [hoop('dark', x, z, RB, 226, 4.2, 0.3, 16), hoop('dark', x, z, RB, 291, 4.2, 0.3, 16)]),
   ];
   // ノズル（した）
@@ -428,4 +428,376 @@ const rocket = (() => {
   };
 })();
 
-export default [car, bus, shinkansen, rocket];
+// ============================================================ いえ（180×150）
+const house = (() => {
+  const ZW = 67, ZR = 75, WX0 = 10, WX1 = 170, TH = 8;
+  const A = [1.6, 65.6], R = [90, 1.6];
+  const L = hypot(R[0] - A[0], A[1] - R[1]), dn = [(A[0] - R[0]) / L, (A[1] - R[1]) / L];   // むねから のきへ（ひだり）
+  const nIn = [dn[1], -dn[0]];                                                               // やねの うらへ むかう むき（ひだりの やね）
+  const A2 = [A[0] + nIn[0] * TH, A[1] + nIn[1] * TH], R2y = R[1] + TH / nIn[1];
+  const mx = (pt) => [180 - pt[0], pt[1]];
+  const wy = A2[1] - (WX0 - A2[0]) * (A[1] - R[1]) / (R[0] - A[0]);                           // かべが やねうらに あたる たかさ
+  const midP = S.poly2([...A, ...R, ...mx(A), ...mx(A2), WX1, wy, WX1, 150, WX0, 150, WX0, wy, ...A2]);
+  const slabP = S.poly2([...A, ...R, ...mx(A), ...mx(A2), 90, R2y, ...A2]);
+  const shell = S.union(S.extrude(midP, ZW), S.extrude(slabP, ZR));
+  const topD = (x, y) => { const px = 90 - abs(x - 90) - A[0], py = y - A[1]; const t = min(1, max(0, (px * (R[0] - A[0]) + py * (R[1] - A[1])) / (L * L))); return hypot(px - (R[0] - A[0]) * t, py - (R[1] - A[1]) * t); };
+
+  // ---- かわら（まるい かわらの れつ）
+  const rolls = [];
+  const NR = 19;
+  for (let k = 0; k < NR; k++) {
+    const z = -73.5 + 147 * k / (NR - 1);
+    for (const sgn of [-1, 1]) {
+      const P = (sd, up) => [90 + sgn * (-dn[0] * sd + nIn[0] * up), R[1] + dn[1] * sd - nIn[1] * up, z];   // むねから sd くだり、やねから up うく
+      const pts = [], rad = [], NT = 12, TL = (L + 0.8 - 2.4) / NT;
+      for (let i = 0; i < NT; i++) { pts.push(P(2.4 + i * TL, 0.45), P(2.4 + (i + 1) * TL, 0.45)); rad.push(1.25, 1.8); }
+      rolls.push({ name: 'rolls', mat: 'tile', hiOnly: true, tube: { pts, rad, sides: 6 } });
+      rolls.push({ name: 'rollsLo', mat: 'tile', tube: { pts: [P(2.4, 0.3), P(L + 0.8, 0.3)], rad: 1.2, sides: 4 } });
+    }
+  }
+  // むねの かわら
+  const ridge = (() => { const pts = [], rad = []; for (let i = 0; i < 15; i++) { const z0 = -75.8 + i * 10.1; pts.push([90, 2.9, z0], [90, 2.9, z0 + 10.1]); rad.push(2.9, 2.5); } return { name: 'ridge', mat: 'tile', tube: { pts, rad, sides: 8 } }; })();
+  // とい
+  const gut = (sgn) => ({ name: 'gutter', mat: 'gutter', tube: { pts: [[90 + sgn * 88.1, 68.7, -ZR - 0.6], [90 + sgn * 88.1, 68.7, ZR + 0.6]], rad: 1.9, sides: 6 } });
+  const pipe = (sgn) => ({ name: 'pipe', mat: 'gutter', tube: { pts: [[90 + sgn * 87, 70, 67.5], [90 + sgn * 82.2, 75.5, 68.9], [90 + sgn * 82.2, 148.6, 68.9]], rad: 1.35, sides: 6 } });
+  // はふ（やねの はしの しろい いた）
+  const barge = [-1, 1].flatMap((sgn) => [-1, 1].map((zs) => ({ name: 'barge', mat: 'trim', tube: { pts: [[90 + sgn * 85.4, A[1] + 5.2, zs * (ZR - 0.6)], [90 + sgn * 0.8, R[1] + 6.6, zs * (ZR - 0.6)]], rad: 2.7, sides: 4 } })));
+  // どだいの だん
+  const baseLine = [
+    { name: 'base', mat: 'concrete', tube: { pts: [[WX0, 142, ZW - 0.4], [WX1, 142, ZW - 0.4]], rad: 1.5, sides: 4 } },
+    ...[WX0 + 0.4, WX1 - 0.4].map((x) => ({ name: 'base', mat: 'concrete', tube: { pts: [[x, 142, -ZW], [x, 142, ZW]], rad: 1.5, sides: 4 } })),
+  ];
+
+  // ---- まど（わく・さん は しかくい くだ、ガラスは うすい はこ）
+  const glasses = [], trims = [];
+  const bar = (pts, rad, hiOnly) => trims.push({ name: 'frame', mat: 'trim', hiOnly: !!hiOnly, tube: { pts, rad, sides: 4 } });
+  const FR = 1.9, FP = 1.25;                           // わくの ふとさ・でっぱり
+  // かべの うえの しかく（u: よこ, y: たて）を かべの むきに あわせて 3D に
+  const onWall = (face) => face === 'z' ? ((u, y, d) => [u, y, ZW + d]) : ((u, y, d) => [face > 0 ? WX1 + d : WX0 - d, y, u]);
+  const win = (face, u0, y0, u1, y1, cross = true, sill = true) => {
+    const W = onWall(face), c = FP - FR * 0.707, e = FR * 0.707;
+    bar([W(u0 - 2 * e, y0 - e, c), W(u1 + 2 * e, y0 - e, c)], FR); bar([W(u0 - 2 * e, y1 + e, c), W(u1 + 2 * e, y1 + e, c)], FR);
+    bar([W(u0 - e, y0 - e, c), W(u0 - e, y1 + e, c)], FR); bar([W(u1 + e, y0 - e, c), W(u1 + e, y1 + e, c)], FR);
+    if (cross) { bar([W((u0 + u1) / 2, y0, 0.1), W((u0 + u1) / 2, y1, 0.1)], 0.95, true); bar([W(u0, (y0 + y1) / 2, 0.1), W(u1, (y0 + y1) / 2, 0.1)], 0.95, true); }
+    if (sill) bar([W(u0 - 5, y1 + 2 * e + 1.2, 0.9), W(u1 + 5, y1 + 2 * e + 1.2, 0.9)], 2.2, true);
+    const p0 = W(u0 - 1, y0 - 1, -9), p1 = W(u1 + 1, y1 + 1, 0.35);
+    glasses.push(S.box2(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]));
+  };
+  win('z', 26, 96, 68, 127);
+  for (const face of [-1, 1]) { win(face, 14, 96, 44, 124); win(face, -44, 96, -14, 124); }
+  // まるい まど（やねうら）
+  { const pts = []; for (let i = 0; i <= 20; i++) { const a = i / 20 * 2 * PI + 0.3; pts.push([90 + cos(a) * 8.9, 41 + sin(a) * 8.9, ZW - 0.1]); } trims.push({ name: 'frame', mat: 'trim', tube: { pts, rad: 1.9, sides: 4, caps: false } }); }
+  glasses.push(S.cyl(90, 41, ZW - 9, 90, 41, ZW + 0.35, 8.6));
+  bar([[90, 33, ZW + 0.1], [90, 49, ZW + 0.1]], 0.95, true); bar([[82, 41, ZW + 0.1], [98, 41, ZW + 0.1]], 0.95, true);
+  // ---- げんかん
+  const DX0 = 121, DX1 = 143, DY0 = 98, DY1 = 143;
+  { const c = FP - 2.2 * 0.707 + 0.2, e = 2.2 * 0.707;
+    bar([[DX0 - 2 * e, DY0 - e, ZW + c], [DX1 + 2 * e, DY0 - e, ZW + c]], 2.2); bar([[DX0 - e, DY0 - e, ZW + c], [DX0 - e, DY1 + 0.2, ZW + c]], 2.2); bar([[DX1 + e, DY0 - e, ZW + c], [DX1 + e, DY1 + 0.2, ZW + c]], 2.2); }
+  const door = S.box2(DX0 - 1, DY0 - 1, ZW - 9, DX1 + 1, DY1, ZW + 0.5);
+  glasses.push(S.box2(DX0 + 5, DY0 + 4.5, ZW - 8, DX1 - 5, DY0 + 16, ZW + 0.9, 0.3));
+  const knob = S.union(S.sphere(DX1 - 3.2, 124, ZW + 2.2, 1.25), S.cyl(DX1 - 3.2, 124, ZW, DX1 - 3.2, 124, ZW + 2, 0.6));
+  const step = S.box2(DX0 - 9, 143.2, ZW - 3, DX1 + 9, 150, ZW + 13, 0.7);
+  const panel = (x0, y0, x1, y1) => ({ name: 'panel', mat: 'doorLine', hiOnly: true, tube: { pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]].map(([x, y]) => [x, y, ZW + 0.55]), rad: 0.5, sides: 4 } });
+  // ---- えんとつ
+  const chimney = S.union(S.box2(121, 6, 40, 137, 44, 56), S.box2(119.4, 3.2, 38.4, 138.6, 7, 57.6, 0.5));
+
+  const TILE_A = '#a5492f', TILE_B = '#8b3a26', WALL = '#ebe1cb';
+  return {
+    id: 'house', depth: 150, res: { hi: 80, lo: 34 }, aoR: 0.5,
+    mats: {
+      wall: { col: WALL, col2: '#d9ccb2', pat: 'noise', ps: 14, pk: 0.35, rough: 0.9, bump: 'stone', bs: 2.2, bk: 0.4 },
+      tile: { col: TILE_A, col2: TILE_B, pat: 'noise', ps: 5, pk: 0.6, rough: 0.72, bump: 'fine', bs: 0.9, bk: 0.4 },
+      trim: { col: '#f3f0e8', rough: 0.5, coat: 0.2 },
+      glass: { col: '#1d2a33', rough: 0.05, coat: 1 },
+      door: { col: '#2c5f6e', rough: 0.4, coat: 0.5 },
+      doorLine: { col: '#1d4450', rough: 0.5 },
+      brass: { col: '#c9a24a', rough: 0.3, metal: 1 },
+      concrete: { col: '#a9a59c', rough: 0.9, bump: 'stone', bs: 2, bk: 0.5 },
+      gutter: { col: '#d8d6cf', rough: 0.45, coat: 0.2 },
+      brick: { col: '#9a5438', col2: '#cfc4b2', pat: 'grid', ps: 4.4, pk: 0.22, rough: 0.85, bump: 'stone', bs: 1.5, bk: 0.5 },
+    },
+    parts: [
+      {
+        name: 'shell', mat: 'wall', sdf: shell, res: 0.85,
+        color: (x, y, z) => {
+          if (topD(x, y) < 1.1) return S.mix(TILE_A, TILE_B, S.fbm(x * 0.2, y * 0.2, z * 0.2, 2));
+          if (abs(z) > ZW + 0.6 || x < WX0 - 0.6 || x > WX1 + 0.6) return '#f3f0e8';        // のきうら・はふ
+          if (y > 142.6) return '#a9a59c';                                                   // どだい
+          return S.mix(WALL, '#d6c9ae', smoothstep(118, 150, y) * 0.6 * S.fbm(x * 0.06, y * 0.06, z * 0.06, 3));
+        },
+      },
+      ...rolls, ridge, gut(-1), gut(1), pipe(-1), pipe(1), ...barge, ...baseLine,
+      { name: 'glass', mat: 'glass', sdf: S.union(glasses) },
+      ...trims,
+      { name: 'door', mat: 'door', sdf: door },
+      panel(DX0 + 3.6, DY0 + 21, DX1 - 3.6, DY1 - 4.5),
+      { name: 'knob', mat: 'brass', sdf: knob, res: 3, hiOnly: true },
+      { name: 'step', mat: 'concrete', sdf: step, res: 1.3 },
+      { name: 'chimney', mat: 'brick', sdf: chimney, res: 1.4 },
+    ],
+  };
+})();
+
+// ============================================================ ドーム（386×100、まるい たてもの）
+const dome = (() => {
+  const CX = 193, RA = 184, RTOP = 1.4, RB = 56.4;      // やねの だえん（はんけい・てっぺん・たかさ）
+  const R1 = 186, R2 = 189.6;                            // うえの かべ・したの かべ
+  const prof = [-2, RTOP];
+  for (let i = 0; i <= 40; i++) { const t = i / 40 * 1.462; prof.push(RA * sin(t), RTOP + RB * (1 - cos(t))); }
+  prof.push(R1 + 0.6, 57.2, R1 + 0.6, 61, R1, 61, R1, 78, R2, 78, R2, 100, -2, 100);
+  const profG = grid2(S.poly2(prof), -4, -6, 200, 106, 0.5);
+  const base = S.lathe(CX, 0, profG);
+  // まくの ふくらみ（ななめの ケーブルで くぎられた ふとんの ような もよう）
+  const P = 16.5, AMP = 1.7;
+  const quilt = (x, z) => { const X = x - CX, u = (X + z) / (1.41421 * P), v = (X - z) / (1.41421 * P); return abs(sin(PI * u) * sin(PI * v)); };
+  const solid = (x, y, z) => {
+    const d = base(x, y, z);
+    if (d > 5 || d < -7 || y > 57) return d;
+    const r = hypot(x - CX, z);
+    return (d - AMP * Math.pow(quilt(x, z), 0.55) * smoothstep(183, 166, r)) * 0.9;
+  };
+  // ぐるりと ならべる
+  const repAng = (f, n, a0 = 0) => { const st = 2 * PI / n; return (x, y, z) => { const a = atan2(z, x - CX) - a0, r = hypot(x - CX, z), a2 = a - st * Math.round(a / st); return f(CX + r * cos(a2), y, r * sin(a2)); }; };
+  const NG = 40;
+  const gates = S.lathe(CX, 0, S.rect2(R2 - 2.2, 93.3, 3.1, 6.6, 0.7));       // 1かいの ガラス（ぐるり）
+  const band = S.lathe(CX, 0, S.rect2(R1 - 2.2, 69, 3.1, 4.6, 0.7));        // 2かいの まどの おび
+  const ringPts = (r, y, n = 72) => { const pts = []; for (let i = 0; i <= n; i++) { const a = -PI / 2 + i / n * 2 * PI; pts.push([CX + cos(a) * r, y, sin(a) * r]); } return pts; };
+  const hoop = (mat, R, y, h, p) => { const rad = h / 1.414; return { name: 'hoop', mat, tube: { pts: ringPts(R + p - rad * 0.707, y), rad, sides: 4, caps: false } }; };
+  const posts = [];
+  for (let i = 0; i < 80; i++) { const a = (i + 0.5) / 80 * 2 * PI, c = cos(a), sn = sin(a); posts.push({ name: 'post', mat: 'concrete', hiOnly: true, tube: { pts: [[CX + c * (R1 + 0.6), 61.5, sn * (R1 + 0.6)], [CX + c * (R1 + 0.6), 77.5, sn * (R1 + 0.6)]], rad: 1.5, sides: 6 } }); }
+  for (let i = 0; i < NG; i++) { const a = PI / 2 + (i + 0.5) / NG * 2 * PI, c = cos(a), sn = sin(a); posts.push({ name: 'pier', mat: 'concrete', hiOnly: true, tube: { pts: [[CX + c * (R2 + 0.6), 80, sn * (R2 + 0.6)], [CX + c * (R2 + 0.6), 99.6, sn * (R2 + 0.6)]], rad: 2.8, sides: 6 } }); }
+
+  const WHITE = '#f3f2ec', WALL = '#cfc1a8';
+  return {
+    id: 'dome', depth: 386, res: { hi: 114, lo: 48 }, aoR: 0.22,
+    mats: {
+      skin: { col: WHITE, rough: 0.8, sss: 0.22, sheen: 0.15, bump: 'fine', bs: 1.4, bk: 0.3 },
+      concrete: { col: '#cfc4ae', rough: 0.9, bump: 'stone', bs: 2, bk: 0.4 },
+      glass: { col: '#18222b', rough: 0.06, coat: 1 },
+    },
+    parts: [
+      {
+        name: 'solid', mat: 'skin', sdf: solid,
+        color: (x, y, z) => {
+          const r = hypot(x - CX, z);
+          if (y < 57.4 && r < R1 + 0.3) {                                     // やねの まく
+            const q = quilt(x, z), dirt = S.fbm(x * 0.03, y * 0.05, z * 0.03, 3);
+            return S.mix(S.mix('#b9b8b0', WHITE, smoothstep(0, 0.1, q)), '#e2e0d6', dirt * 0.5 * smoothstep(40, 58, y));
+          }
+          if (y < 61.6) return '#cfc4ae';                                      // わ（はり）
+          if ((y > 63.4 && y < 74.6) || y > 85.6) return '#1c262e';              // ガラスの うら（あらい メッシュでは これが まどに みえる）
+          return S.mix(WALL, '#bfb198', S.fbm(x * 0.05, y * 0.2, z * 0.05, 3));
+        },
+      },
+      { name: 'gates', mat: 'glass', sdf: gates, hiOnly: true },
+      { name: 'band', mat: 'glass', sdf: band, hiOnly: true },
+      hoop('concrete', R1 + 0.6, 59.1, 4.4, 1.3), hoop('concrete', R2, 79.2, 3.6, 2.2), hoop('concrete', R2, 98.8, 2.4, 3.2),
+      { ...hoop('concrete', R2, 85.6, 2.6, 1.6), hiOnly: true },
+      { ...hoop('concrete', R1, 63.4, 1.8, 1), hiOnly: true }, { ...hoop('concrete', R1, 74.8, 1.8, 1), hiOnly: true },
+      ...posts,
+    ],
+  };
+})();
+
+// ============================================================ タワー（100×350）
+const tower = (() => {
+  const CX = 50, YD = 205, YA = 296, YG = 349.6;
+  // たかさ y での はんぶんの はば（あしが すそで ひろがる）
+  const wAt = (y) => { const t = max(0, (y - 87) / 263); return 6.8 + 23.5 * t + 16.3 * Math.pow(t, 3.2); };
+  const legR = (y) => 1.35 + 0.95 * max(0, (y - 97) / 253);
+  // あし（トラス）の うちがわの はしらが かどから はなれる きょり
+  const dLeg = (y) => 3.4 + 9.2 * Math.pow(max(0, (y - YD) / (YG - YD)), 1.25);
+  const SG = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
+  const corner = (i, y) => { const w = wAt(y), [sx, sz] = SG[i & 3]; return [CX + sx * w, y, sz * w]; };
+  const onFace = (j, y, f) => { const a = corner(j, y), b = corner(j + 1, y); return [a[0] + (b[0] - a[0]) * f, y, a[2] + (b[2] - a[2]) * f]; };
+  const fIn = (y) => dLeg(y) / (2 * wAt(y));
+  // あしの うちがわの はしらの あいだを 0..1 で
+  const onPanel = (j, y, g) => { const fi = fIn(y); return onFace(j, y, fi + (1 - 2 * fi) * g); };
+  const parts = [];
+  const T = (mat, pts, rad, o = {}) => parts.push({ name: o.name || 'steel', mat, hiOnly: !!o.hi, tube: { pts, rad, sides: o.sides || 4, caps: !!o.caps } });
+  const O = 'orange', W = 'white';
+  const ys = (a, b, n) => Array.from({ length: n + 1 }, (_, k) => a + (b - a) * k / n);
+
+  // ---- した はんぶん：4ほんの あし（かど + うちがわの はしら）
+  for (let i = 0; i < 4; i++) {
+    const yy = ys(YG, YD, 12);
+    T(O, yy.map((y) => corner(i, y)), yy.map((y) => legR(y) + 0.75 * max(0, (y - YA) / (YG - YA))), { name: 'leg' });
+    T(O, yy.map((y) => onFace(i, y, fIn(y))), 1.3, { name: 'leg2' });
+    T(O, yy.map((y) => onFace(i + 3, y, 1 - fIn(y))), 1.3, { name: 'leg2' });
+  }
+  // あしの なかの はしご・すじかい
+  for (let j = 0; j < 4; j++) {
+    const yy = ys(YG - 3, 240, 9);
+    for (let k = 0; k < yy.length; k++) {
+      const y = yy[k];
+      T(O, [corner(j, y), onFace(j, y, fIn(y))], 1.2, { name: 'rung', hi: 1 });
+      T(O, [corner(j + 1, y), onFace(j, y, 1 - fIn(y))], 1.2, { name: 'rung', hi: 1 });
+      if (k < 5) {
+        const y2 = yy[k + 1];
+        T(O, [corner(j, y), onFace(j, y2, fIn(y2))], 1.2, { name: 'rung', hi: 1 });
+        T(O, [corner(j + 1, y), onFace(j, y2, 1 - fIn(y2))], 1.2, { name: 'rung', hi: 1 });
+      }
+    }
+  }
+  // ---- アーチ
+  for (let j = 0; j < 4; j++) {
+    const arch = [];
+    const ay = (g) => { const t = 2 * g - 1; return 302 + 30 * Math.pow(abs(t), 2.2); };
+    for (let k = 0; k <= 16; k++) { const g = k / 16; arch.push(onPanel(j, ay(g), g)); }
+    T(O, arch, 1.6, { name: 'arch' });
+    for (const g of [0.1, 0.22, 0.36, 0.5, 0.64, 0.78, 0.9]) T(O, [onPanel(j, ay(g), g), onPanel(j, YA, g)], 1.2, { name: 'arch', hi: g !== 0.5 && g !== 0.22 && g !== 0.78 });
+    T(O, [corner(j, YA), corner(j + 1, YA)], 1.9, { name: 'ring' });
+  }
+  // ---- こうし（だんごとに わ・すじかい）
+  const LV = [[YA, 271, O, 2], [271, 247, O, 2], [247, 225, O, 2], [225, YD, O, 2]];
+  for (const [ya, yb, mat, nb] of LV) {
+    for (let j = 0; j < 4; j++) {
+      for (let b = 0; b < nb; b++) {
+        const g0 = b / nb, g1 = (b + 1) / nb;
+        T(mat, [onPanel(j, ya, g0), onPanel(j, yb, g1)], 1.25, { name: 'brace' });
+        T(mat, [onPanel(j, ya, g1), onPanel(j, yb, g0)], 1.25, { name: 'brace' });
+        if (b > 0) T(mat, [onPanel(j, ya, g0), onPanel(j, yb, g0)], 1.25, { name: 'brace' });
+      }
+      T(mat, [corner(j, yb), corner(j + 1, yb)], 1.5, { name: 'ring' });
+    }
+  }
+  // ---- てんぼうだい より うえ
+  const UP = [[181, 164, O], [164, 148, W], [148, 134, O], [134, 121, W], [121, 109, O], [109, 97, O]];
+  for (const [ya, yb, mat] of UP) {
+    for (let i = 0; i < 4; i++) T(mat, [corner(i, ya), corner(i, yb)], [legR(ya) + 0.15, legR(yb) + 0.15], { name: 'leg' });
+    for (let j = 0; j < 4; j++) {
+      T(mat, [corner(j, ya), corner(j + 1, yb)], 1.2, { name: 'brace' });
+      T(mat, [corner(j + 1, ya), corner(j, yb)], 1.2, { name: 'brace' });
+      T(mat, [corner(j, yb), corner(j + 1, yb)], 1.4, { name: 'ring' });
+    }
+  }
+  // ---- てんぼうだい（はこ）と まどの おび
+  const deck = (y0, y1, hw, r) => S.box2(CX - hw, y0, -hw, CX + hw, y1, hw, r);
+  const HD = 22.5;
+  const decks = S.union(deck(183, 204.4, HD, 1.2), deck(180.6, 184, HD + 1.2, 0.9), deck(204, 209.6, 17.5, 1), deck(177.4, 181.4, 13, 1),
+    deck(85.4, 97.4, 9.2, 1), deck(83.4, 86.2, 10, 0.8), deck(80.6, 84, 5.6, 0.8));
+  const winBand = (y, hw, rad) => { const c = hw + 0.32 - rad * 0.707, e = hw - 0.9; for (const [a, b] of [[[-e, c], [e, c]], [[-e, -c], [e, -c]], [[c, -e], [c, e]], [[-c, -e], [-c, e]]]) T('glass', [[CX + a[0], y, a[1]], [CX + b[0], y, b[1]]], rad, { name: 'window' }); };
+  winBand(189.2, HD, 2.6); winBand(198.4, HD, 2.6); winBand(91.6, 9.2, 2.6);
+  // ---- エレベーターの とう と ふもとの たてもの
+  T('shaft', ys(332, 212, 12).map((y) => [CX, y, 0]), 4.6, { name: 'shaft' });
+  const HB = 20;
+  const hall = S.union(deck(335.4, 350, HB, 0.8), deck(333.6, 336.6, HB + 1, 0.7), deck(329, 334.4, 7, 0.7));
+  { const y = 343.4, rad = 2.7, c = HB + 0.32 - rad * 0.707, e = HB - 1.6;
+    for (const [a, b] of [[[-e, c], [e, c]], [[-e, -c], [e, -c]], [[c, -e], [c, e]], [[-c, -e], [-c, e]]]) T('glass', [[CX + a[0], y, a[1]], [CX + b[0], y, b[1]]], rad, { name: 'window' }); }
+  // ---- アンテナの はしら
+  const mastHW = (y) => 1.9 + 1.5 * (y - 30) / 55;
+  const mast = (x, y, z) => max(max(abs(x - CX), abs(z)) - mastHW(y), 30 - y, y - 82) * 0.96;
+  T(O, [[CX, 31, 0], [CX, 14, 0], [CX, 1, 0]], [1.75, 1.3, 0.95], { name: 'antenna', sides: 6, caps: true });
+  // ---- きそ（コンクリート）
+  const foots = S.union(SG.map(([sx, sz]) => { const w = wAt(YG) - 2.2; return S.box2(CX + sx * w - 5, 345, sz * w - 5, CX + sx * w + 5, 350, sz * w + 5, 0.8); }));
+
+  const ORANGE = '#e4491a', WHITE = '#f0eee8';
+  return {
+    id: 'tower', depth: 100, res: { hi: 120, lo: 60 }, aoR: 0.3,
+    mats: {
+      orange: { col: ORANGE, rough: 0.45, coat: 0.3 },
+      white: { col: WHITE, rough: 0.45, coat: 0.3 },
+      deck: { col: '#eceae4', rough: 0.5, coat: 0.2 },
+      glass: { col: '#16212b', rough: 0.06, coat: 1 },
+      mast: { col: WHITE, col2: '#8a8f94', pat: 'waffle', ps: 2.6, pk: 0.5, rough: 0.5 },
+      shaft: { col: '#d4d2cc', col2: '#8d9399', pat: 'grid', ps: 6.5, pk: 0.14, rough: 0.6 },
+      hall: { col: '#c9c2b6', rough: 0.8, bump: 'stone', bs: 1.5, bk: 0.3 },
+      concrete: { col: '#a5a199', rough: 0.9, bump: 'stone', bs: 2, bk: 0.5 },
+    },
+    parts: [
+      ...parts,
+      { name: 'decks', mat: 'deck', sdf: decks, res: 1.5, color: (x, y, z, nx, ny) => S.mix('#eceae4', '#8d8a84', smoothstep(0.35, 0.8, ny)) },
+      { name: 'hall', mat: 'hall', sdf: hall, res: 1.5 },
+      { name: 'mast', mat: 'mast', sdf: mast, res: 3, color: (x, y) => (y > 66 || (y < 48)) ? WHITE : ORANGE },
+      { name: 'foots', mat: 'concrete', sdf: foots, res: 1.5 },
+    ],
+  };
+})();
+
+// ============================================================ ふじさん（360×150）
+const fuji = (() => {
+  const CX = 180, H = 144.4, RR = 29, RB = 180, LIP = 3, GY = 150;
+  // なめらかな すそ（うえが きゅう、したが ゆるい）
+  const E0 = (r) => r <= RR ? H : LIP + (H - LIP) * Math.pow(max(0, 1 - (r - RR) / (RB - RR)), 1.58);
+  const HA = 50 * PI / 180, hoX = CX + 84 * cos(HA), hoZ = 84 * sin(HA), hbX = CX + 99 * cos(HA), hbZ = 99 * sin(HA);
+  const calc = (x, z) => {
+    const X = x - CX, r = max(1e-3, hypot(X, z)), ux = X / r, uz = z / r;
+    const e0 = E0(r);
+    const n1 = S.noise(ux * 3.1 + 11.3, uz * 3.1 + 5.7, r * 0.004 + 1.5), v1 = sqrt((2 * n1 - 1) ** 2 + 0.012);
+    const n2 = S.noise(ux * 8.5 + 3.1, uz * 8.5 + 7.9, r * 0.01 + 4.2), v2 = sqrt((2 * n2 - 1) ** 2 + 0.02);
+    const fadeB = smoothstep(176, 140, r), fadeT = smoothstep(RR - 4, RR + 22, r);
+    const lump = (S.fbm(x * 0.011 + 3, z * 0.011 + 8, 1.7, 3) - 0.5) * 7 * fadeB * smoothstep(10, 60, r);
+    const rib = (v1 - 0.45) * 6 * fadeB * fadeT;
+    const fine = (v2 - 0.45) * 3 * smoothstep(170, 125, r) * fadeT;
+    // ふもとの おか（もり）
+    const hill = (S.fbm(x * 0.045 + 1.3, z * 0.045 + 6.1, 4.4, 3) - 0.32) * 9 * smoothstep(96, 150, r);
+    // かこう と ふちの でこぼこ
+    const rimB = 0.6 + 4.2 * S.noise(ux * 2.6 + 2.2, uz * 2.6 + 9.1, 0.5);
+    const rim = rimB * Math.exp(-(((r - 25) / 6.5) ** 2)) - 10 * smoothstep(21, 8, r);
+    // ほうえい かこう（みぎ てまえの くぼみ）
+    const hoei = -5.5 * Math.exp(-((hypot(x - hoX, z - hoZ) / 10) ** 2)) + 2.6 * Math.exp(-((hypot(x - hbX, z - hbZ) / 8) ** 2));
+    // ゆきの さかいめの たかさ（たにに そって したへ のびる）
+    const n3 = S.noise(ux * 15 + 1.7, uz * 15 + 4.4, r * 0.006 + 9), n4 = S.noise(ux * 4 + 6.6, uz * 4 + 2.3, 7.7);
+    const L = 93 + 28 * (n3 - 0.5) + 16 * (n4 - 0.5) + 9 * (v2 - 0.5);
+    // すその りんかく（まんまるに しない）
+    const edge = RB + 4.5 - 7 * S.noise(ux * 2.3 + 4.1, uz * 2.3 + 0.7, 2.9) - r;
+    return { rock: e0 + lump + rib + fine + rim + hoei + max(0, hill), snow: e0 + lump + rib * 0.8 + fine * 0.25 + rim + hoei, reg: L - e0, v1, v2, e0, edge };
+  };
+  const GH = 0.9;
+  const gz = (f) => grid2(f, -2, -182, 362, 182, GH);
+  // calc を 1かいずつ よんで こうしに ためる
+  const [ER0, ES, RG0, EDGE] = (() => {
+    const memo = new Map();
+    const get = (x, z) => { const k = x * 4096 + z; let c = memo.get(k); if (!c) { c = calc(x, z); memo.set(k, c); } return c; };
+    const g = ['rock', 'snow', 'reg', 'edge'].map((key) => gz((x, z) => get(x, z)[key]));
+    memo.clear();
+    return g;
+  })();
+  const slopeK = (F) => gz((x, z) => 1 / hypot(1, (F(x + GH, z) - F(x - GH, z)) / (2 * GH), (F(x, z + GH) - F(x, z - GH)) / (2 * GH)));
+  // ゆきの はんいの きょり（うちがわが マイナス）
+  const RG = gz((x, z) => RG0(x, z) / max(0.6, hypot((RG0(x + GH, z) - RG0(x - GH, z)) / (2 * GH), (RG0(x, z + GH) - RG0(x, z - GH)) / (2 * GH))));
+  // ゆきの あつみ：さかいめで いわの したに もぐる（だんさを つくらない）
+  const ESN = gz((x, z) => { const g = -RG(x, z) * 0.5 - 0.1; return g > 0 ? ES(x, z) + min(1.5, g) : min(ES(x, z), ER0(x, z)) + max(-3, g); });
+  const KS = slopeK(ESN);
+  // いわ：ゆきの したは すこし さげる。すその はしは ゆるい どてに して じめんへ
+  const ER = gz((x, z) => { const e = ER0(x, z) - 10 * smoothstep(3, 12, -RG(x, z)), b = max(-3, EDGE(x, z)) * 3, k = 4, h = max(k - abs(e - b), 0) / k; return min(e, b) - h * h * k * 0.25; });
+  const KR = slopeK(ER);
+  const mount = (x, y, z) => max(((GY - y) - ER(x, z)) * KR(x, z), y - GY);
+  // ゆき：やまの うえ はんぶんを まるごと（さかいめの そとは いわの したに かくれる）
+  const snow = (x, y, z) => max(((GY - y) - ESN(x, z)) * KS(x, z), y - (GY - 58));
+
+  const rockCol = (x, y, z) => {
+    const e = GY - y, c = calc(x, z);
+    const m = S.fbm(x * 0.05, y * 0.05, z * 0.05, 3), m2 = S.fbm(x * 0.16 + 9, y * 0.16, z * 0.16, 2);
+    const m3 = S.fbm(x * 0.42 + 2, y * 0.42, z * 0.42 + 5, 2);
+    let col = S.mix('#243a33', '#40593f', m3);                                  // ふもとの もり
+    col = S.mix(col, '#2c4640', 0.5 * m2);
+    // もりの うえの はし（おねで たかく、たにで ひくく）
+    const tl = e + 22 * (m - 0.5) + 10 * (m3 - 0.5) - 7 * (c.v1 - 0.5);
+    col = S.mix(col, S.mix('#47546f', '#566283', m), smoothstep(17, 31, tl));
+    col = S.mix(col, S.mix('#5d6588', '#746f86', m2), smoothstep(52, 92, e + 12 * (m - 0.5)));
+    // たにの かげ・おねの あかるさ
+    col = S.mix(col, '#353d5c', (0.4 * smoothstep(0.55, 0.1, c.v2) + 0.25 * smoothstep(0.5, 0.1, c.v1)) * smoothstep(20, 50, e));
+    // ゆきの うすい ところ（ゆきの したは まっしろ：あらい メッシュで すけても よい ように）
+    const dust = c.reg < -1.5 ? 1 : smoothstep(18, 2, c.reg + 12 * (m2 - 0.5)) * 0.75;
+    return S.mix(col, '#eef1f6', dust);
+  };
+  const snowCol = (x, y, z) => {
+    const c = calc(x, z);
+    let col = S.mix('#f6f8fb', '#e3e9f2', S.fbm(x * 0.07, y * 0.07, z * 0.07, 2) * 0.7);
+    return S.mix(col, '#c3d0e6', 0.55 * smoothstep(0.5, 0.08, c.v1) + 0.3 * smoothstep(0.45, 0.1, c.v2));
+  };
+  return {
+    id: 'fuji', depth: 360, res: { hi: 118, lo: 47 }, aoR: 0.14,
+    mats: {
+      rock: { col: '#566283', rough: 0.92, bump: 'stone', bs: 3.2, bk: 0.7 },
+      snow: { col: '#f5f7fa', rough: 0.55, sss: 0.3, sheen: 0.25, bump: 'fine', bs: 1.6, bk: 0.25 },
+    },
+    parts: [
+      { name: 'mount', mat: 'rock', sdf: mount, color: rockCol, neps: 1.4 },
+      { name: 'snow', mat: 'snow', sdf: snow, color: snowCol, neps: 1.4 },
+    ],
+  };
+})();
+
+export default [car, bus, shinkansen, rocket, house, dome, tower, fuji];

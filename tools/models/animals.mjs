@@ -62,6 +62,11 @@ function voro(x, y, z) {
   }
   return [f1, f2];
 }
+// はこ b=[x0,y0,z0,x1,y1,z1] から m より とおい ところでは はこ までの きょりで すませる（はやく する）
+function bound(f, b, m = 8) {
+  const cx = (b[0] + b[3]) / 2, cy = (b[1] + b[4]) / 2, cz = (b[2] + b[5]) / 2, hx = (b[3] - b[0]) / 2, hy = (b[4] - b[1]) / 2, hz = (b[5] - b[2]) / 2;
+  return (x, y, z) => { const d = hypot(max(abs(x - cx) - hx, 0), max(abs(y - cy) - hy, 0), max(abs(z - cz) - hz, 0)); return d > m ? d : f(x, y, z); };
+}
 // (x,y) で そとから z を さげて いき、ひょうめんの z を さがす（めの いちぎめ よう）
 function surfZ(f, x, y, z0 = 70) { let z = z0; while (z > 0 && f(x, y, z) > 0) z -= 0.05; return z; }
 // とじた なめらかな りんかく（てんを Catmull-Rom で つなぐ）→ poly2 よう の はいれつ
@@ -107,25 +112,25 @@ function band(c, axis, R, w, t, rd = 0.6) {
 const cat = (() => {
   const C = { base: '#c5874a', dark: '#8a5022', lite: '#e8c79c', white: '#f1e9dc' };
   const torso = S.blend(10,
-    S.ellipsoid(70, 61, 0, 38, 15.5, 14.5),
-    S.ellipsoid(96, 61.5, 0, 15, 17.5, 13.5),  // むね
-    S.ellipsoid(46, 60, 0, 17, 16.5, 14.5));   // こし
-  const neck = S.capsule(98, 54, 0, 122, 38, 0, 13, 12);
+    S.ellipsoid(75, 61, 0, 37, 15.5, 14.5),
+    S.ellipsoid(100, 61.5, 0, 15, 17.5, 13.5), // むね
+    S.ellipsoid(51, 60, 0, 17, 16.5, 14.5));   // こし
+  const neck = S.capsule(103, 54.5, 0, 122.5, 38.5, 0, 13, 12);
   const head = S.blend(5,
     S.ellipsoid(128, 31, 0, 16, 15, 14.5),
     S.mirrorZ(S.sphere(134, 37.5, 5.5, 7.4)),  // ほお
     S.ellipsoid(140, 37.5, 0, 6.8, 5.6, 7.2)); // くちもと
-  const tail = limb([[34, 54, 0], [21, 51, 0], [11, 42, 0], [6.5, 28, 0], [9, 15, 0], [17, 7.5, 0]], [5.6, 5.2, 4.8, 4.5, 4.2, 3.8], 5);
+  const tail = limb([[39, 54, 0], [25, 51.5, 0], [13.5, 43, 0], [7.5, 29, 0], [9, 15.5, 0], [17, 7.5, 0]], [5.6, 5.2, 4.8, 4.5, 4.2, 3.8], 5);
   // あし（z: てまえ + / おく -）
   const foreleg = (dx, z) => S.blend(4,
-    S.capsule(100 + dx, 66, z * 0.9, 99.5 + dx, 83, z, 7.5, 5),
-    S.capsule(99.5 + dx, 83, z, 101 + dx, 101, z, 4.8, 4.1),
-    S.ellipsoid(103.5 + dx, 103, z, 6.6, 4, 5.2));
+    S.capsule(104 + dx, 66, z * 0.9, 103.5 + dx, 83, z, 7.5, 5),
+    S.capsule(103.5 + dx, 83, z, 105 + dx, 101, z, 4.8, 4.1),
+    S.ellipsoid(107.5 + dx, 103, z, 6.6, 4, 5.2));
   const hindleg = (dx, z) => S.blend(5,
-    S.rot(S.ellipsoid(44 + dx, 68, z * 0.85, 12, 16, 8), 'z', -18, 44 + dx, 68, 0),   // もも
-    S.capsule(50 + dx, 80, z, 36 + dx, 90.5, z, 5.6, 4.2),                            // すね
-    S.capsule(36 + dx, 90.5, z, 38.5 + dx, 101.5, z, 4.2, 3.9),                       // かかと から した
-    S.ellipsoid(42 + dx, 103, z, 7, 4, 5.2));
+    S.rot(S.ellipsoid(49 + dx, 68, z * 0.85, 12, 16, 8), 'z', -18, 49 + dx, 68, 0),   // もも
+    S.capsule(55 + dx, 80, z, 41 + dx, 90.5, z, 5.6, 4.2),                            // すね
+    S.capsule(41 + dx, 90.5, z, 43.5 + dx, 101.5, z, 4.2, 3.9),                       // かかと から した
+    S.ellipsoid(47 + dx, 103, z, 7, 4, 5.2));
   const legs = S.union(foreleg(4, 8.5), foreleg(-5, -8.5), hindleg(-3, 8.5), hindleg(6, -8.5));
   const body = S.blend(8, S.blend(12, torso, neck, head), legs, tail);
 
@@ -145,23 +150,23 @@ const cat = (() => {
     let c = S.mix(C.base, '#d4975a', n);
     // しま（からだは たて、あしは よこ、しっぽは わ）
     const [tt, td] = along(tail.P, x, y, z);
-    const onTail = S.sstep(9, 6, td) * S.sstep(42, 30, x);
+    const onTail = S.sstep(9, 6, td) * S.sstep(46, 34, x);
     const wob = 7 * S.noise(x * 0.07, y * 0.07, z * 0.07);
     const bodyS = S.sstep(0.25, 0.75, sin((x - (y - 60) * 0.35 + wob) * 0.52) * 0.5 + 0.5);
     const legS = S.sstep(0.3, 0.75, sin((y + wob * 0.6) * 0.62) * 0.5 + 0.5);
     const legK = S.sstep(74, 84, y);
-    let st = bodyS * (1 - legK) * S.sstep(112, 104, x) * S.sstep(0.55, -0.1, ny) + legS * legK * 0.8;
+    let st = bodyS * (1 - legK) * S.sstep(114, 106, x) * S.sstep(0.55, -0.1, ny) + legS * legK * 0.8;
     // ひたいの しま
     const headK = S.sstep(112, 118, x) * S.sstep(33, 27, y);
-    st = st * (1 - S.sstep(106, 114, x)) + headK * S.sstep(0.3, 0.75, sin(abs(z) * 1.25 + 0.6) * 0.5 + 0.5) * S.sstep(138, 130, x) * 0.8;
+    st = st * (1 - S.sstep(108, 115, x)) + headK * S.sstep(0.3, 0.75, sin(abs(z) * 1.25 + 0.6) * 0.5 + 0.5) * S.sstep(138, 130, x) * 0.8;
     const tailS = S.sstep(0.3, 0.7, sin(tt * 44) * 0.5 + 0.5);
     st = st * (1 - onTail) + tailS * onTail;
     c = S.mix(c, C.dark, st * 0.62);
     // せなかは すこし こく
     c = S.mix(c, C.dark, S.sstep(-0.3, -0.95, ny) * S.sstep(110, 100, x) * 0.25);
     // おなか・むね・くちもと・あしさきは しろっぽく
-    const belly = S.sstep(0.35, 0.9, ny) * S.sstep(84, 70, y) * S.sstep(30, 40, x);
-    const chest = S.sstep(100, 110, x) * S.sstep(44, 56, y) * S.sstep(90, 76, y);
+    const belly = S.sstep(0.35, 0.9, ny) * S.sstep(84, 70, y) * S.sstep(34, 44, x);
+    const chest = S.sstep(104, 113, x) * S.sstep(44, 56, y) * S.sstep(90, 76, y);
     const muzzle = S.sstep(134.5, 139, x) * S.sstep(32.5, 36, y) + S.sstep(37, 42, y) * S.sstep(122, 128, x) * S.sstep(54, 46, y);
     const sock = S.sstep(96, 100, y);
     c = S.mix(c, C.lite, sat(belly * 0.8 + chest * 0.85));
@@ -239,8 +244,10 @@ const dog = (() => {
   const nax = nrm([neckB[0] - neckA[0], neckB[1] - neckA[1], 0]);
   const colC = [106.5, 51, 0];
   const collar = band(colC, nax, 14.2, 2.6, 1.1, 0.7);
-  const tag = S.rot(S.cyl(118.5, 60.5, -0.6, 118.5, 60.5, 0.6, 3.1, 0.5), 'y', 90, 118.5, 60.5, 0);
-  const ring = S.torus(117.2, 57.6, 0, 1.6, 0.45, 'x');
+  // めいさつ: むねの ひょうめんの すぐ まえに さがる
+  let tx = 140; while (tx > 100 && body(tx, 62, 0) > 0) tx -= 0.05;
+  const tag = S.cyl(tx + 0.5, 62, 0, tx + 1.7, 62.3, 0, 3.1, 0.5);
+  const ring = S.torus(tx + 0.6, 58.6, 0, 1.5, 0.45, 'z');
 
   const furCol = (x, y, z, nx, ny, nz) => {
     const n = S.fbm(x * 0.05, y * 0.05, z * 0.05 + 9, 3);
@@ -291,9 +298,9 @@ const dog = (() => {
 const ant = (() => {
   const C = { chitin: '#1b1210', red: '#3a1c14' };
   // おなか: しずくがた。ふしの だんだん を すこし つける
-  const gasterC = [37, 49, 0];
-  const gaster0 = S.rot(S.blend(8, S.ellipsoid(39, 49, 0, 31, 21.5, 21.5), S.ellipsoid(17, 51, 0, 14, 12, 12)), 'z', -6, 60, 52, 0);
-  const seg = (x, y, z) => { const u = (x - 6 + (y - 49) * 0.12) / 13.2; const f = u - Math.floor(u); return 0.75 * S.sstep(0.0, 0.16, f) * S.sstep(1.0, 0.5, f) * S.sstep(66, 56, x); };
+  const gaster0 = S.rot(S.blend(8, S.ellipsoid(39, 50, 0, 31, 19.8, 20.5), S.ellipsoid(17, 51.5, 0, 14, 11.5, 11.5)), 'z', -6, 60, 52, 0);
+  const segU = (x, y) => (x - 6 + (y - 49) * 0.12) / 13.2;
+  const seg = (x, y, z) => { const u = segU(x, y), f = u - Math.floor(u); return 0.75 * S.sstep(0.0, 0.16, f) * S.sstep(1.0, 0.5, f) * S.sstep(66, 56, x); };
   const gaster = (x, y, z) => gaster0(x, y, z) - seg(x, y, z);
   const petiole = S.blend(2.5, S.ellipsoid(74.5, 53, 0, 3.6, 6.2, 4.6), S.capsule(69, 55, 0, 80, 54.5, 0, 2.6, 2.6));
   const thorax = S.blend(6,
@@ -301,41 +308,51 @@ const ant = (() => {
     S.ellipsoid(90, 49, 0, 11.5, 9.5, 8.6),                    // うしろ むね
     S.capsule(113, 46, 0, 121, 45, 0, 5, 4.2));                // くび
   const head0 = S.blend(5,
-    S.rot(S.ellipsoid(134, 43.5, 0, 16.5, 15, 15), 'z', 28, 134, 43.5, 0),
-    S.ellipsoid(143.5, 52, 0, 7, 6, 9));                       // かおの さき
+    S.rot(S.ellipsoid(134, 43, 0, 17.5, 13.8, 14.6), 'z', 36, 134, 43, 0),
+    S.ellipsoid(143.5, 52.5, 0, 6.5, 5.6, 8.6));               // かおの さき
   // あしの つけね
   const coxae = S.mirrorZ(S.union(
     S.capsule(107, 53, 5, 109.5, 59, 7, 3.6, 3), S.capsule(98, 54.5, 5, 98, 60, 7.2, 3.6, 3), S.capsule(89, 55, 4.6, 87, 60.5, 6.8, 3.6, 3)));
   const body = S.union(S.blend(3, gaster, petiole, thorax, head0), S.blend(2.5, thorax, coxae));
   // おおあご
   const jaw = S.mirrorZ(S.blend(1.5,
-    S.capsule(146.5, 55.5, 5.6, 153.5, 59.5, 3.6, 2.5, 1.9),
-    S.capsule(153.5, 59.5, 3.6, 155.6, 61, 0.9, 1.9, 1.1)));
-  const eyeC = [136.5, 37.5, 13.2];
-  const eyes = S.mirrorZ(S.rot(S.ellipsoid(...eyeC, 3.6, 4.6, 2.2), 'z', 25, eyeC[0], eyeC[1], 0));
+    S.capsule(146.5, 55.8, 5.6, 154, 60.2, 3.5, 2.7, 1.9),
+    S.capsule(154, 60.2, 3.5, 156.4, 62, 0.9, 1.9, 1.0)));
+  const eyeC = [137.5, 37.2, 0];
+  eyeC[2] = surfZ(head0, eyeC[0], eyeC[1]) - 0.6;
+  const eyes = S.mirrorZ(S.rot(S.ellipsoid(...eyeC, 2.9, 3.8, 1.7), 'z', 30, eyeC[0], eyeC[1], 0));
 
-  // あし: つけね → もも → ひざ → すね → あしさき（じめん）
-  const legPts = [
-    [[109.5, 59, 7], [114, 55, 13], [121, 47.5, 21.5], [127.5, 68, 28], [130.5, 81, 30.5], [137, 88, 32.5]],
-    [[98, 60, 7.2], [98, 55, 14], [96.5, 44.5, 25], [93, 67, 33], [91.5, 81, 35.5], [88, 88, 38]],
-    [[87, 60.5, 6.8], [82, 55, 12.5], [70.5, 43, 21], [57, 66, 28], [50.5, 81, 30.5], [40.5, 88, 33]],
+  // あし: つけね c → ひざ k → すねの さき t → つまさき g（じめん）。ももは まんなかが ふとい
+  const mid = (a, b, t, lift = 0) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - lift, a[2] + (b[2] - a[2]) * t];
+  const legKeys = [
+    [[109.5, 59, 7], [121.5, 47.5, 21.5], [129, 77, 29], [135.5, 88.6, 32]],
+    [[98, 60, 7.2], [96.5, 44.5, 25], [92, 76, 34.5], [88.5, 88.6, 37.3]],
+    [[87, 60.5, 6.8], [69.5, 43, 21], [52.5, 76, 29.5], [43, 88.6, 32.2]],
   ];
-  const legRad = [2.9, 2.9, 2.5, 2.2, 1.9, 1.5];
-  const legs = [];
-  for (const P of legPts) for (const s of [1, -1]) legs.push({ name: 'leg', mat: 'leg', tube: { pts: P.map((p) => [p[0], p[1], p[2] * s]), rad: legRad, sides: 6 } });
-  const joints = [];
-  for (const P of legPts) { joints.push(S.sphere(P[2][0], P[2][1], P[2][2], 3)); joints.push(S.sphere(P[4][0], P[4][1], P[4][2], 2.3)); }
-  // しょっかく: つけね → ひじ → さき
-  const antPts = [[145.5, 44, 6.5], [148.5, 24, 12], [149.5, 6.5, 16.5], [154.5, 9.5, 20], [158, 21, 23.5]];
-  const antenna = [1, -1].map((s) => ({ name: 'antenna', mat: 'leg', tube: { pts: antPts.map((p) => [p[0], p[1], p[2] * s]), rad: [1.9, 1.7, 1.7, 1.8, 1.9], sides: 6 } }));
-  joints.push(S.sphere(149.5, 6.5, 16.5, 2.2), S.sphere(158, 21, 23.5, 2.1), S.sphere(145.5, 44, 6.5, 2.6));
+  const legs = [], joints = [];
+  for (const [c, k, t, g] of legKeys) {
+    // ふし ごとに なめらかな きょくせん（ひざ・かかと は かくっと まがる）
+    const fem = smooth([c, mid(c, k, 0.5, 2.6), k], [2.4, 3.3, 2.2], 4);
+    const tib = smooth([k, mid(k, t, 0.45, -1.4), t], [2.2, 2.25, 1.7], 3);
+    const tar = smooth([t, mid(t, g, 0.5, -2.2), g, [g[0] + (g[0] - t[0]) * 0.28, g[1] - 0.4, g[2] + (g[2] - t[2]) * 0.28]], [1.7, 1.45, 1.2, 0.95], 3);
+    const pts = [...fem.P, ...tib.P.slice(1), ...tar.P.slice(1)], rad = [...fem.R, ...tib.R.slice(1), ...tar.R.slice(1)];
+    for (const s of [1, -1]) legs.push({ name: 'leg', mat: 'leg', tube: { pts: pts.map((p) => [p[0], p[1], p[2] * s]), rad, sides: 6 } });
+    joints.push(S.sphere(k[0], k[1], k[2], 2.3), S.sphere(t[0], t[1], t[2], 1.75));
+  }
+  // しょっかく: つけね → ひじ → まえへ ゆるく まがる
+  const elbow = [149, 5.8, 15.5];
+  const scape = smooth([[145.5, 43.5, 6.5], [148, 25, 11.4], elbow], [1.7, 1.55, 1.4], 3);
+  const funi = smooth([elbow, [152.4, 4.3, 18.2], [155.8, 7.6, 20.8], [157.9, 14.5, 22.8], [158.5, 23.5, 24.4]], [1.4, 1.45, 1.55, 1.75, 1.5], 4);
+  const antPts = [...scape.P, ...funi.P.slice(1)], antRad = [...scape.R, ...funi.R.slice(1)];
+  const antenna = [1, -1].map((s) => ({ name: 'antenna', mat: 'leg', tube: { pts: antPts.map((p) => [p[0], p[1], p[2] * s]), rad: antRad, sides: 6 } }));
+  joints.push(S.sphere(elbow[0], elbow[1], elbow[2], 1.5), S.sphere(145.5, 43.5, 6.5, 2.5));
   const jointS = S.mirrorZ(S.union(joints));
 
   const bodyCol = (x, y, z, nx, ny, nz) => {
     const n = S.fbm(x * 0.12, y * 0.12, z * 0.12, 3);
     let c = S.mix(C.chitin, '#241714', n);
     // ふしの つぎめは すこし あかちゃ
-    const u = (x - 6 + (y - 49) * 0.12) / 13.2, f = u - Math.floor(u);
+    const u = segU(x, y), f = u - Math.floor(u);
     c = S.mix(c, C.red, S.sstep(0.22, 0.02, f) * S.sstep(66, 56, x) * 0.8);
     // むね と くびれ は わずかに あかみ
     c = S.mix(c, '#2c1712', S.sstep(66, 82, x) * S.sstep(122, 110, x) * 0.6);
@@ -350,7 +367,7 @@ const ant = (() => {
     },
     parts: [
       { name: 'body', mat: 'chitin', sdf: body, color: bodyCol },
-      { name: 'jaw', mat: 'chitin', sdf: jaw, res: 2.5, color: () => '#2a1611' },
+      { name: 'jaw', mat: 'chitin', sdf: jaw, res: 2.5, color: () => '#24130e' },
       { name: 'eyes', mat: 'eye', sdf: eyes, res: 3 },
       { name: 'joints', mat: 'leg', sdf: jointS, res: 2.2 },
       ...legs, ...antenna,
@@ -387,9 +404,9 @@ const elephant = (() => {
 
   // みみ: うすい おおきな うちわ。まえの ふちで あたまに つき、うしろが そとへ ひらく
   const earPoly = S.poly2(loop2([3, -22, -7, -38, -27, -45, -47, -39, -59, -20, -61, 5, -52, 27, -37, 43, -22, 55, -11, 55, -3, 40, 4, 16], 5));
-  const earE = S.extrude(earPoly, 1.1, 1.1);
+  const earE = S.extrude(earPoly, 1.6, 1.6);
   // うしろの ふちが うちへ まるまる ＋ ゆるい なみ
-  const earL = (x, y, z) => (earE(x, y, z + 0.0034 * x * x - 1.6 * sin(y * 0.07 + 1) * S.sstep(-10, -50, x)) - 1.5) * 0.85;
+  const earL = (x, y, z) => (earE(x, y, z + 0.0034 * x * x - 1.6 * sin(y * 0.07 + 1) * S.sstep(-10, -50, x)) - 2.1) * 0.85;
   const ea = 25 * PI / 180;
   const ears = S.mirrorZ(place(earL, [192, 47, 25.5], [0, 1, 0], [sin(ea), 0, cos(ea)]));
 
@@ -397,8 +414,9 @@ const elephant = (() => {
   const eyeC = [221, 49.5, 0];
   eyeC[2] = surfZ(body, eyeC[0], eyeC[1]) - 1.9;
   const eyes = S.mirrorZ(S.sphere(...eyeC, 2.7));
-  const tail = limb([[20, 44, 0], [9, 58, 0], [6.5, 80, 0], [9, 101, 0]], [4.6, 3.4, 2.6, 2.1], 5);
-  const tuft = S.ellipsoid(10, 107, 0, 3, 7.5, 2.6);
+  // しっぽは ほそいので くだ（tube）で つくる
+  const tailT = smooth([[22, 42, 0], [9.5, 57, 0], [6.5, 80, 0], [9, 102, 0]], [5, 3.6, 2.7, 2.2], 4);
+  const tuft = S.ellipsoid(10, 108, 0, 3.2, 7.5, 2.8);
   // つめ（あしの まえがわに 3つ ずつ）
   const nails = [];
   for (const [x, z, hind] of [[...FL[0], 0], [...FL[1], 0], [...HL[0], 1], [...HL[1], 1]]) {
@@ -431,6 +449,7 @@ const elephant = (() => {
     mats: {
       skin: { col: '#75716c', rough: 0.9, bump: 'wrinkle', bs: 3.4, bk: 0.4 },
       ear: { col: '#726e69', rough: 0.9, sss: 0.25, bump: 'wrinkle', bs: 3, bk: 0.35 },
+      tail: { col: '#6a6661', rough: 0.9, bump: 'wrinkle', bs: 2.2, bk: 0.3 },
       ivory: { col: '#ece3cc', rough: 0.35, sss: 0.4, coat: 0.3 },
       nail: { col: '#c9bfae', rough: 0.5, coat: 0.15 },
       eye: { col: '#17100b', rough: 0.07, coat: 1 },
@@ -438,7 +457,7 @@ const elephant = (() => {
     },
     parts: [
       { name: 'body', mat: 'skin', sdf: body, color: skinCol },
-      { name: 'ears', mat: 'ear', sdf: ears, res: 1.5,
+      { name: 'ears', mat: 'ear', sdf: ears, res: 2,
         color: (x, y, z) => {
           const n = S.fbm(x * 0.05, y * 0.05, z * 0.05 + 2, 3);
           const edge = S.sstep(-6, -0.5, earPoly((x - 192) / cos(ea), y - 47));
@@ -446,8 +465,8 @@ const elephant = (() => {
         } },
       { name: 'tusk', mat: 'ivory', sdf: tusk, res: 1.5, color: (x, y, z) => S.mix('#d9cdb0', '#f1ead8', S.sstep(222, 240, x)) },
       { name: 'eyes', mat: 'eye', sdf: eyes, res: 4 },
-      { name: 'tail', mat: 'skin', sdf: tail, color: () => '#6f6b67' },
-      { name: 'tuft', mat: 'hair', sdf: tuft },
+      { name: 'tail', mat: 'tail', tube: { pts: tailT.P, rad: tailT.R, sides: 7 } },
+      { name: 'tuft', mat: 'hair', sdf: tuft, res: 3 },
       { name: 'nails', mat: 'nail', sdf: nailS },
     ],
   };
@@ -546,7 +565,7 @@ const giraffe = (() => {
     mats: {
       coat: { col: C.cream, col2: C.patch, pat: 'voronoi', ps: 11.5, pk: 0.15, rough: 0.85, sheen: 0.4, bump: 'fur', bs: 1.5, bk: 0.4 },
       face: { col: C.tan, rough: 0.85, sheen: 0.4, bump: 'fur', bs: 1.3, bk: 0.4 },
-      shin: { col: '#e6d9b8', rough: 0.85, sheen: 0.4, bump: 'fur', bs: 1.3, bk: 0.4 },
+      shin: { col: '#d6c296', rough: 0.85, sheen: 0.3, bump: 'fur', bs: 1.3, bk: 0.4 },
       hoof: { col: '#3a2f28', rough: 0.45, coat: 0.2 },
       hair: { col: '#5f3b20', rough: 0.9, sheen: 0.5, bump: 'fur', bs: 1.2, bk: 0.9 },
       eye: { col: '#0f0b08', rough: 0.06, coat: 1 },
@@ -554,7 +573,7 @@ const giraffe = (() => {
     parts: [
       { name: 'body', mat: 'coat', sdf: body, color: coatCol },
       { name: 'head', mat: 'face', sdf: S.blend(2, head, lid), res: 1.4, color: faceCol },
-      { name: 'shins', mat: 'shin', sdf: shins, res: 1.4, color: (x, y, z) => S.mix('#d8c498', '#e6d9b6', S.sstep(206, 224, y)) },
+      { name: 'shins', mat: 'shin', sdf: shins, res: 1.4, color: (x, y, z) => S.mix('#c9b084', '#dccaa0', S.sstep(206, 226, y)) },
       { name: 'hoofs', mat: 'hoof', sdf: hoofs, res: 1.4 },
       { name: 'hornTip', mat: 'hair', sdf: hornTip, color: () => '#3b2a1e' },
       { name: 'mane', mat: 'hair', sdf: mane, res: 1.4 },
@@ -569,26 +588,27 @@ const giraffe = (() => {
 // きょうりゅう（はこ 300×150）: おだやかな くさたべ きょうりゅうふう。しっぽを じめんに つけて たつ
 const dino = (() => {
   const G = 150;
-  const C = { green: '#5f7548', dgreen: '#394e30', belly: '#cbc39a', olive: '#74804e' };
-  const tail = limb([[168, 104, 0], [130, 122, 0], [94, 134, 0], [59, 141, 0], [28, 144.5, 0], [9, 143, 0]], [27, 20.5, 14.5, 9.2, 5.6, 3], 6);
+  const C = { green: '#526542', dgreen: '#2f402a', belly: '#c6bd96', olive: '#69714b' };
+  const tail = limb([[166, 102, 0], [130, 121, 0], [94, 134, 0], [59, 141, 0], [28, 144.5, 0], [9, 143, 0]], [26, 20.5, 14.5, 9.2, 5.6, 3], 6);
   const trunk = S.blend(18,
-    S.ellipsoid(172, 103, 0, 34, 31, 27),                        // こし
-    S.ellipsoid(203, 84, 0, 29, 29, 24.5),                       // むね
-    S.ellipsoid(197, 105, 0, 32, 24.5, 26));                     // おなか
+    S.ellipsoid(170, 100, 0, 33, 30, 26),                        // こし
+    S.ellipsoid(204, 82, 0, 28, 28, 23.5),                       // むね
+    S.ellipsoid(196, 100, 0, 31, 23, 25));                       // おなか
   const neck = S.stretch(S.capsule(206, 74, 0, 228, 44, 0, 22, 19), 1, 1, 0.85);
   let head = S.blend(10,
     S.ellipsoid(236, 34, 0, 27, 24, 21.5),                       // あたま
     S.ellipsoid(267, 42, 0, 27, 17, 17),                         // はなづら
     S.mirrorZ(S.ellipsoid(249, 22, 12.5, 9, 6, 7)));             // めの うえの もりあがり
   // とじた くち: まっすぐな みぞ（わらわない）
-  const slab = S.rot(S.box2(243, 49.4, -40, 300, 51.2, 40, 0.6), 'z', 3, 296, 50, 0);
-  head = S.ssub(1.6, head, S.sub(slab, S.round(head, -2.6)));
-  head = S.ssub(1.5, head, S.mirrorZ(S.ellipsoid(287, 35.5, 9.5, 2.6, 1.7, 2.2)));   // はなの あな
+  const slab = S.rot(S.box2(243, 49.1, -40, 300, 51.5, 40, 1.1), 'z', 3, 296, 50, 0);
+  const head0 = head;
+  const headD = S.ssub(1.5, S.ssub(2, head0, S.sub(slab, S.round(head0, -2.4))), S.mirrorZ(S.ellipsoid(287, 35.5, 9.5, 2.6, 1.7, 2.2)));   // くち と はなの あな
+  head = (x, y, z) => (x < 236 ? head0(x, y, z) : headD(x, y, z));
   // うしろあし（z: てまえ + / おく -）
   const hind = (dx, z) => S.blend(7,
-    S.rot(S.ellipsoid(181 + dx * 0.4, 109, z * 0.84, 20, 28, 12.5), 'z', -24, 181, 109, 0),   // もも
-    S.capsule(198 + dx * 0.7, 124, z, 184 + dx, 139.5, z, 10.5, 7.6),                    // すね
-    S.capsule(184 + dx, 141.5, z, 207 + dx, 144.5, z, 7.2, 6.2),                         // あし
+    S.rot(S.ellipsoid(183 + dx * 0.4, 108, z * 0.84, 18, 26, 12.5), 'z', -26, 183, 108, 0),   // もも
+    S.capsule(197 + dx * 0.7, 125, z, 185 + dx, 140, z, 9.5, 7),                         // すね
+    S.capsule(185 + dx, 142, z, 207 + dx, 144.8, z, 6.6, 5.8),                           // あし
     ...[-1, 0, 1].map((t) => S.capsule(205 + dx, 144.5, z + t * 4, 217 + dx - abs(t) * 2.5, 146, z + t * 7.5, 4.6, 3.8)));
   const arm = (z) => S.blend(4,
     S.capsule(219, 86, z * 0.9, 232, 101, z, 7.5, 5.6),
@@ -605,16 +625,16 @@ const dino = (() => {
   sx.forEach((x, i) => {
     const y = topY(x), y2 = topY(x - 3), ang = atan2(y - y2, 3);
     const s = i < 6 ? 1 - abs(i - 3.5) * 0.06 : max(0.34, 1 - (i - 5) * 0.075);
-    scutes.push(S.rot(S.ellipsoid(x, y + 2 * s, 0, 8.6 * s, 6.4 * s, 2.9 * max(0.65, s)), 'z', ang * 180 / PI, x, y, 0));
+    scutes.push(S.rot(S.round(S.stretch(S.cone(x, y + 3 * s, 0, x - 1.5 * s, y - 7 * s, 0, 7.4 * s, 1), 1, 1, 0.34 * max(0.75, s) / s), 0.9), 'z', ang * 180 / PI, x, y, 0));
   });
-  const scuteS = S.union(scutes);
+  const scuteS = bound(S.union(scutes), [30, -2, -4, 232, 150, 4], 6);
 
   const eyeC = [251.5, 30.5, 17.2];
   const eyes = S.mirrorZ(S.sphere(...eyeC, 4.3));
   const nails = [];
   for (const [dx, z] of [[7, 25], [-9, -25]]) for (const t of [-1, 0, 1]) nails.push(S.ellipsoid(219.6 + dx - abs(t) * 2.5, 146.4, z + t * 7.7, 3.2, 2.6, 2.6));
   for (const z of [22, -22]) for (const t of [-1, 0, 1]) nails.push(S.ellipsoid(254, 97.5 + abs(t) * 0.6 , z * 0.96 + t * 2.7, 2.2, 1.5, 1.4));
-  const nailS = S.inter(S.union(nails), S.plane(0, 1, 0, G));
+  const nailS = bound(S.inter(S.union(nails), S.plane(0, 1, 0, G)), [205, 93, -36, 258, 150, 36], 6);
 
   const skinCol = (x, y, z, nx, ny, nz) => {
     const n = S.fbm(x * 0.035, y * 0.035, z * 0.035, 4);
@@ -632,16 +652,16 @@ const dino = (() => {
     return c;
   };
   return {
-    id: 'dino', depth: 75, res: { hi: 132, lo: 40 },
+    id: 'dino', depth: 75, res: { hi: 156, lo: 46 },
     mats: {
       skin: { col: C.green, rough: 0.6, bump: 'scale', bs: 3.2, bk: 0.8, sheen: 0.1 },
-      scute: { col: '#4d6a3a', rough: 0.55, bump: 'scale', bs: 2.2, bk: 0.5 },
+      scute: { col: '#7d6f43', rough: 0.55, bump: 'scale', bs: 2.2, bk: 0.4 },
       nail: { col: '#4a4438', rough: 0.4, coat: 0.2 },
       eye: { col: '#120d08', rough: 0.06, coat: 1 },
     },
     parts: [
       { name: 'body', mat: 'skin', sdf: body, color: skinCol },
-      { name: 'scutes', mat: 'scute', sdf: scuteS, color: (x, y, z) => S.mix('#3f5a30', '#7b8c4c', S.sstep(1.2, 3.2, abs(z))) },
+      { name: 'scutes', mat: 'scute', sdf: scuteS, color: (x, y, z) => S.mix('#8a7a48', '#6a6a40', S.fbm(x * 0.2, y * 0.2, z * 0.2, 2)) },
       { name: 'eyes', mat: 'eye', sdf: eyes, res: 2,
         color: (x, y, z) => S.mix('#4a3418', '#070605', S.sstep(0.45, 0.72, ((abs(z) - eyeC[2]) * 0.85 + (x - eyeC[0]) * 0.5) / 4.3)) },
       { name: 'nails', mat: 'nail', sdf: nailS },
@@ -653,79 +673,96 @@ const dino = (() => {
 // くじら（はこ 320×80）: ザトウクジラふう。はらばい、おびれは よこに ひろがる
 const whale = (() => {
   const G = 80;
-  const C = { top: '#2e3f52', side: '#3f556b', pale: '#c5ccd2', white: '#e4e7e8' };
-  const spine = limb([[305, 47.5, 0], [290, 45.5, 0], [266, 42.5, 0], [234, 40.8, 0], [196, 40.6, 0], [160, 41, 0], [125, 39.5, 0], [93, 36.5, 0], [64, 33, 0], [42, 30.5, 0], [28, 29.5, 0]],
-    [10, 20.5, 32, 38.6, 39.4, 35.5, 27, 17.5, 10.5, 6.8, 5.2], 5);
-  const blow = S.ellipsoid(262, 11.2, 0, 9, 3.6, 6.2);
-  let bodyR = S.blend(5, S.stretch(spine, 1, 1, 0.8), blow);
+  const C = { top: '#2a3846', side: '#3a4c5d', pale: '#c3cad0', white: '#e2e6e7' }, GROOVE = '#6f7d8a';
+  const spine = limb([[310.5, 36, 0], [299, 36.4, 0], [283, 37.4, 0], [263, 38.9, 0], [237, 40.1, 0], [201, 40.3, 0], [166, 40.6, 0], [133, 39.5, 0], [101, 37, 0], [73, 34, 0], [51, 31.5, 0], [31, 30, 0]],
+    [6.5, 13.5, 21.5, 30, 37.4, 39.3, 36, 28.5, 20, 13.5, 9.5, 7.5], 4);
+  // よこはば: まえは ひろく、おの つけねは うすく
+  const zs = (x) => 0.55 + 0.25 * S.sstep(60, 150, x);
+  const tube = (x, y, z) => spine(x, y, z / zs(x)) * 0.6;
+  const jaw = S.ellipsoid(266, 57, 0, 44, 17, 25);                 // したあご・のどの ふくらみ
+  const blow = S.ellipsoid(259, 9.6, 0, 9, 3.4, 6);
+  let bodyR = S.blend(4, S.blend(9, tube, jaw), blow);
   // あたまの こぶ（ザトウクジラの しるし）
   const knobs = [];
-  for (const [x, y, z] of [[300, 39.5, 5], [291, 33.5, 9], [281, 27.5, 7], [296, 36, 0], [286, 30, 0], [276, 23.5, 0], [270, 22, 8.5], [306, 44, 2.5]]) knobs.push(S.sphere(x, y, z, 1.9));
-  bodyR = S.blend(2.2, bodyR, S.mirrorZ(S.union(knobs)));
+  for (const [x, z] of [[306, 3], [298, 7.5], [289, 11.5], [279, 14], [301, 0], [291, 0], [281, 0], [272, 6]]) {
+    let y = 0; while (y < 60 && bodyR(x, y, z) > 0) y += 0.1;
+    knobs.push(S.sphere(x, y + 0.5, z, 1.9));
+  }
+  const bodyK = S.blend(2, bodyR, bound(S.mirrorZ(S.union(knobs)), [268, 5, -18, 312, 40, 18], 5));
   const ground = S.plane(0, 1, 0, G);
-  const body = S.inter(bodyR, ground);
+  const body = S.inter(bodyK, ground);
 
   // のど（うね）: くちの せん より した。うしろへ いくほど からだに とけこむ
-  const throatReg = S.extrude(S.poly2([330, 46.5, 316, 46.6, 300, 44.2, 281, 43.6, 264, 45.5, 253, 50, 240, 55.5, 216, 58.5, 190, 61.5, 166, 67, 152, 75, 147, 84, 147, 95, 330, 95]), 60);
-  const infl = (x) => -0.6 + 1.9 * S.sstep(150, 205, x);
+  const mouth = [322, 38.6, 316, 38.6, 300, 38.4, 284, 39.8, 268, 43.2, 256, 48.8, 249, 55.5, 244, 58.6, 228, 60.2, 205, 62, 182, 65, 164, 69.5, 152, 76.5, 148, 84];
+  const mouth2 = S.poly2([...mouth, 148, 96, 322, 96]);
+  const throatReg = S.extrude(mouth2, 60);
+  const infl = (x) => -0.6 + 2.0 * S.sstep(150, 205, x);
   const throat = S.inter(S.inter((x, y, z) => bodyR(x, y, z) - infl(x), throatReg), ground);
 
   // おびれ（よこに ひろがる。うしろが すこし あがる）
-  const flukePoly = S.poly2([44, 3.5, 35, 9, 23, 23, 11, 33, 3.5, 32.5, 8, 22, 12.5, 10, 15.5, 0, 12.5, -10, 8, -22, 3.5, -32.5, 11, -33, 23, -23, 35, -9, 44, -3.5]);
-  const flukeE = S.extrude(flukePoly, 0.9, 0.9);
-  const flukeFlat = (x, y, z) => flukeE(x, z, y - 29.5) - 0.9 * S.sstep(2, 30, x) - 0.5;
-  const flukes = S.rot(flukeFlat, 'z', 11, 42, 29.5, 0);
+  const flukePoly = S.poly2(loop2([45, 3.6, 35, 9, 23, 22, 12, 32, 5, 33.2, 6.5, 24, 11.5, 11, 15, 0, 11.5, -11, 6.5, -24, 5, -33.2, 12, -32, 23, -22, 35, -9, 45, -3.6], 3));
+  const flukeE = S.extrude(flukePoly, 1.0, 1.0);
+  // さきが うえへ そる（よこから みても おびれと わかる ように）
+  const flukeFlat = (x, y, z) => (flukeE(x, z, y - 29.6 + 0.0085 * z * z) - 1.0 * S.sstep(2, 30, x) - 0.5) * 0.85;
+  const flukes = S.rot(flukeFlat, 'z', 14, 42, 29.6, 0);
   // せびれ
-  const dorsal = S.round(S.extrude(S.poly2([127, 19, 112, 6.5, 106, 4, 103.5, 5.5, 106.5, 11, 101, 23, 100, 30, 128, 30]), 0.7, 0.7), 1.1);
+  const dorsal = S.round(S.extrude(S.poly2(loop2([131, 21, 121, 14.5, 112, 7.5, 106.5, 5, 104.5, 6.8, 107, 13, 103, 22, 101, 30, 130, 30], 3)), 0.7, 0.7), 1.1);
   // むなびれ（ながい。からだに そって うしろへ）
-  const finA = [228, 63.5, 25.5], finB = [163, 76, 32];
+  const finA = [231, 62, 24.3], finB = [152, 76.4, 32];
   const finDir = [finB[0] - finA[0], finB[1] - finA[1], finB[2] - finA[2]], finLen = hypot(...finDir);
   const finL = (x, y, z) => {
     // ローカル: y = つけね→さき（0..finLen）, x = はば, z = あつさ
     const t = sat(y / finLen);
-    const w = 8.2 * (1 - 0.5 * t) * sqrt(max(0.02, 1 - (2 * t - 1) ** 8)) + 0.6 * sin(t * 26) * (x < 0 ? 1 : 0);
+    const w = 8.6 * (1 - 0.52 * t) * sqrt(max(0.02, 1 - (2 * t - 1) ** 8)) + 0.7 * sin(t * 30) * (x < 0 ? 1 : 0);
     const dx = abs(x) - w, dy = abs(y - finLen / 2) - finLen / 2, dz = abs(z) - 1.4 * (1 - 0.45 * t);
     const a = max(dx, dy);
     return (min(max(a, dz), 0) + hypot(max(a, 0), max(dz, 0)) - 1.3) * 0.7;
   };
-  const fins = S.inter(S.mirrorZ(place(finL, finA, finDir, [0, -0.55, 0.83])), S.plane(0, 1, 0, G));
+  const fins = S.inter(S.mirrorZ(place(finL, finA, finDir, [0, -0.55, 0.83])), ground);
 
-  const eyeC = [246.5, 47.2];
-  const eyeZ = (() => { let z = 40; while (z > 0 && bodyR(eyeC[0], eyeC[1], z) > 0) z -= 0.05; return z; })();
-  const eyes = S.mirrorZ(S.sphere(eyeC[0], eyeC[1], eyeZ - 0.9, 1.9));
-  const holes = S.mirrorZ(S.ellipsoid(263, 8.2, 1.7, 3.2, 1.2, 0.9));
+  const eyeC = [240.5, 52.5, 0];
+  eyeC[2] = surfZ(bodyR, eyeC[0], eyeC[1], 45) - 0.8;
+  const eyes = S.mirrorZ(S.sphere(...eyeC, 1.9));
+  const holes = S.mirrorZ(S.ellipsoid(260, 6.75, 1.7, 3.2, 1.1, 0.9));
 
   const skin = (x, y, z, nx, ny, nz) => {
     const n = S.fbm(x * 0.03, y * 0.05, z * 0.04, 4), n2 = S.fbm(x * 0.12 + 3, y * 0.12, z * 0.12, 3);
     let c = S.mix(C.top, C.side, S.sstep(-0.7, 0.4, ny) * 0.8 + n * 0.3);
-    c = S.mix(c, '#55697c', S.sstep(0.62, 0.8, n2) * 0.35);             // うすい まだら
+    c = S.mix(c, '#536475', S.sstep(0.62, 0.8, n2) * 0.35);             // うすい まだら
     // おなか（うしろ はんぶん）は しろっぽく
-    c = S.mix(c, C.pale, S.sstep(0.35, 0.85, ny) * S.sstep(52, 66, y) * S.sstep(60, 110, x));
+    c = S.mix(c, '#aab3ba', S.sstep(0.35, 0.85, ny) * S.sstep(52, 66, y) * S.sstep(60, 110, x));
+    // めの まわり
+    c = S.mix(c, '#1c2530', S.sstep(4.5, 2.2, hypot(x - eyeC[0], y - eyeC[1])) * S.sstep(10, 16, abs(z)) * 0.7);
     return c;
   };
   return {
     id: 'whale', depth: 67, res: { hi: 170, lo: 60 },
     mats: {
       skin: { col: C.top, rough: 0.3, coat: 0.5, bump: 'fine', bs: 2.5, bk: 0.25 },
-      throat: { col: C.pale, col2: '#7f8c98', pat: 'stripe', ps: 2.1, pk: 1, rough: 0.34, coat: 0.45, bump: 'brush', bs: 1.6, bk: 0.5 },
+      throat: { col: C.pale, col2: GROOVE, pat: 'stripe', ps: 2.7, pk: 1, rough: 0.34, coat: 0.45, bump: 'brush', bs: 1.6, bk: 0.5 },
       eye: { col: '#0b0b0d', rough: 0.05, coat: 1 },
       hole: { col: '#141a22', rough: 0.4 },
     },
     parts: [
       { name: 'body', mat: 'skin', sdf: body, color: skin },
       { name: 'throat', mat: 'throat', sdf: throat,
-        color: (x, y, z) => S.mix(S.mix(C.pale, C.white, S.fbm(x * 0.06, y * 0.06, z * 0.06, 3)), C.side, S.sstep(205, 150, x) * 0.6) },
-      { name: 'flukes', mat: 'skin', sdf: flukes,
+        color: (x, y, z) => {
+          let c = S.mix(C.pale, C.white, S.fbm(x * 0.06, y * 0.06, z * 0.06, 3));
+          // くちびる・うねの うえの ふちは うねの いろ（しまが きえる）→ せなかの いろへ つながる
+          c = S.mix(c, GROOVE, S.sstep(-7, -1.5, mouth2(x, y)));
+          return S.mix(c, GROOVE, S.sstep(205, 150, x));
+        } },
+      { name: 'flukes', mat: 'skin', sdf: flukes, res: 2,
         color: (x, y, z, nx, ny, nz) => S.mix(S.mix(C.top, C.side, S.fbm(x * 0.07, y * 0.07, z * 0.07, 3)), C.pale, S.sstep(0.2, 0.9, ny) * 0.8) },
-      { name: 'dorsal', mat: 'skin', sdf: dorsal, color: () => C.top },
-      { name: 'fins', mat: 'skin', sdf: fins,
+      { name: 'dorsal', mat: 'skin', sdf: dorsal, res: 2.5, color: () => C.top },
+      { name: 'fins', mat: 'skin', sdf: fins, res: 2,
         color: (x, y, z, nx, ny, nz) => {
           const t = sat(((x - finA[0]) * finDir[0] + (y - finA[1]) * finDir[1] + (abs(z) - finA[2]) * finDir[2]) / (finLen * finLen));
           const n = S.fbm(x * 0.09, y * 0.09, z * 0.09 + 7, 3);
-          return S.mix(C.side, C.white, sat(S.sstep(0.25, 0.75, t + (n - 0.5) * 0.5) * 0.85 + S.sstep(0.2, 0.8, ny) * 0.7));
+          return S.mix(C.side, C.white, sat(S.sstep(0.2, 0.7, t + (n - 0.5) * 0.5) * 0.85 + S.sstep(0.2, 0.8, ny) * 0.7));
         } },
-      { name: 'eyes', mat: 'eye', sdf: eyes },
-      { name: 'blowholes', mat: 'hole', sdf: holes },
+      { name: 'eyes', mat: 'eye', sdf: eyes, res: 4 },
+      { name: 'blowholes', mat: 'hole', sdf: holes, res: 4 },
     ],
   };
 })();
