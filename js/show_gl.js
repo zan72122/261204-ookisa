@@ -108,7 +108,7 @@ P.emitUnit = function (R, V, u, z, force) {
     if (u.glow) o.glow = u.glow;
     // ちいさく うつる ものは「しゃしん」で かく（さんかくの かずを おさえる）
     const M = R.models[id], cost = M ? M.lo.ni / 3 : 0;
-    if (!u.isBig && u.clipY == null && (o.px < 30 || (this._tri > 1.3e6 && o.px < 90)) && R.impostor(id, id, u.cw, u.ch)) {
+    if (!u.isBig && u.clipY == null && (o.px < 30 || (this._tri > 1.3e6 * this._triK && o.px < 90)) && R.impostor(id, id, u.cw, u.ch)) {
       R.tiles(id, x - w / 2, y - h / 2, x + w / 2, y + h / 2, z, 1, 1, u.flip, u.alpha, null, rot, x, y);
       return;
     }
@@ -128,7 +128,7 @@ P.emitUnit = function (R, V, u, z, force) {
     r0 = clamp(Math.floor((yB - V.y1) / ch) - 1, 0, ky); r1 = clamp(Math.ceil((yB - V.y0) / ch) + 1, 0, ky);
     c0 = clamp(Math.floor((V.x0 - x0) / cw) - 1, 0, kx); c1 = clamp(Math.ceil((V.x1 - x0) / cw) + 1, 0, kx);
     const M = R.models[id], need = (r1 - r0) * (c1 - c0) * (M ? M.lo.ni / 3 : 0);
-    if ((r1 - r0) * (c1 - c0) > 700 || (this._tri + need > 1.5e6 && cellPx < 90)) single = false;
+    if ((r1 - r0) * (c1 - c0) > 700 || (this._tri + need > 1.5e6 * this._triK && cellPx < 90)) single = false;
     else this._tri += need;
   }
   if (single) {
@@ -396,7 +396,7 @@ P.drawGL = function (R) {
   const V = cam.view(); V.z = cam.z * R.dpr * R.scale;
   const floor = this.mode === 'a';
   R.layer('main');
-  this._tri = 0;
+  this._tri = 0; this._triK = this.g.geoK || 1;
   if (floor) this.emitFloor(R, V); else this.emitSide(R, V);
   // (shoulder)
   // かたごし：てまえに おおきく ぼけた「ちいさい もの」を おく

@@ -8,7 +8,7 @@ import './real.js';
 import { unlock, sfx, say, setMuted, isMuted } from './audio.js';
 import { Co, clamp, lerp, TAU } from './util.js';
 import { Renderer } from './gl/renderer.js';
-import { ICON_LOOK, TITLE_LOOK, lookForShow, motionForShow, tickLook } from './style.js';
+import { ICON_LOOK, ICON_LOOK_DEEP, TITLE_LOOK, lookForShow, motionForShow, tickLook } from './style.js';
 import './show_gl.js';
 import { spr, put } from './fx_sprites.js';
 
@@ -88,9 +88,9 @@ function resize() {
 // ---- 3D（WebGL2）----
 try {
   g.R = new Renderer(document.getElementById('gl'));
-  g.rscale = +(Q.get('rs') || 1);
+  g.rscale = +(Q.get('rs') || 0) || ((window.devicePixelRatio || 1) >= 2 ? 0.8 : 1);
   g.R.load(Q.get('assets') || 'assets/').then(() => {
-    setGL(g.R, ICON_LOOK);
+    setGL(g.R, ICON_LOOK, ICON_LOOK_DEEP);
     g.glReady = true;
     if (g.wantBegin) { g.wantBegin = false; begin(); }
   }).catch((e) => { g.glError = String(e); console.error(e); });
@@ -449,8 +449,31 @@ function drawGLFrame() {
 
 function draw() { drawGLFrame(); }
 
+// えを かく こまかさを、たんまつの はやさに あわせる（おそければ あらく、よゆうが あれば こまかく）
+const RS = [0.45, 0.52, 0.6, 0.7, 0.8, 0.9, 1];
+const perf = { sum: 0, n: 0, good: 0, top: RS.length - 1, downAt: -99, upAt: -99, t: 0 };
+function tunePerf(ms) {
+  if (Q.get('rs') || !g.glReady || g.paused || ms > 1500) return;     // かくれていた あと などは かぞえない
+  ms = Math.min(ms, 250);
+  perf.t += ms / 1000;
+  if (perf.t < 2.5) return;                                            // よみこみ ちょくごは はかならない
+  perf.sum += ms; perf.n++;
+  if (perf.n < 40 && perf.sum < 1600) return;
+  const avg = perf.sum / perf.n;
+  perf.sum = 0; perf.n = 0;
+  let i = RS.indexOf(g.rscale); if (i < 0) i = RS.findIndex((v) => v >= g.rscale);
+  if (avg > 34 && i === 0 && (g.geoK || 1) > 0.3) { g.geoK = (g.geoK || 1) * 0.6; g.R.hiBudget = 900000 * g.geoK; }   // いちばん あらくても おそい → かたちも へらす
+  if (avg > 27 && i > 0) {
+    if (perf.t - perf.upAt < 8) perf.top = i - 1;                      // あげた すぐ あとに おそく なった → もう あげない
+    g.rscale = RS[avg > 45 && i > 1 ? i - 2 : i - 1]; perf.downAt = perf.t; perf.good = 0;
+  } else if (avg < 18.2) {
+    if (++perf.good >= 6 && i < perf.top && perf.t - perf.downAt > 12) { g.rscale = RS[i + 1]; perf.upAt = perf.t; perf.good = 0; }
+  } else perf.good = 0;
+}
+
 let last = performance.now();
 function loop(now) {
+  tunePerf(now - last);
   let dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (!g.paused) {

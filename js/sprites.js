@@ -1,7 +1,8 @@
 // アイコン（3D モデルを ちいさく とった しゃしん）と、モデルの いろ・かたち
-let GLR = null, ICON = null;
+let GLR = null, ICON = null, ICON_DEEP = null;
+const DEEP = { cup: 1, bathtub: 1 };
 const icons = new Map(), iconQ = [];
-export function setGL(R, iconLook) { GLR = R; ICON = iconLook; }
+export function setGL(R, iconLook, deepLook) { GLR = R; ICON = iconLook; ICON_DEEP = deepLook || iconLook; }
 function iconShape(item, vk, chibi) {
   let w = item.aw, h = item.ah;
   if (vk === 'lump') return { id: 'lump', w, h };
@@ -21,7 +22,7 @@ export function iconFor(item, vk, chibi) {
 export function pumpIcons(n) {
   while (n-- > 0 && iconQ.length && GLR) {
     const q = iconQ.shift(), sh = iconShape(q.item, q.vk, q.chibi);
-    icons.set(q.key, GLR.icon(sh.id, 176, ICON, { w: sh.w, h: sh.h, pad: 1.16 }));
+    icons.set(q.key, GLR.icon(sh.id, 176, DEEP[sh.id] ? ICON_DEEP : ICON, { w: sh.w, h: sh.h, pad: 1.16 }));
   }
   return iconQ.length;
 }

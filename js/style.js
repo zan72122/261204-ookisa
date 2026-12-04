@@ -77,6 +77,15 @@ export const ICON_LOOK = (() => {
   return L;
 })();
 
+// ガラスや しろい ものは、しろい はいけいだと みえにくい ので すこし こい いろの うえで とる
+export const ICON_LOOK_DEEP = (() => {
+  const L = clone(ICON_LOOK);
+  L.gnd = { kind: 8, a: '#8db6c4', b: '#7da8b8', c: '#6c98a8', scale: 1 };
+  L.back = { kind: 5, a: '#8db6c4', b: '#6c98a8', wall: 3 };
+  L.sky.int = 0.8;
+  return L;
+})();
+
 // さいしょの がめん
 export const TITLE_LOOK = (() => {
   const L = baseLook();
@@ -205,7 +214,7 @@ export function lookForShow(show) {
       if (W.light === 6) { L.sky.zen = [0.3, 0.36, 0.6]; L.sky.hor = [0.45, 0.48, 0.7]; }
       break;
     case 4: /* 顕微鏡的 */ L.gnd = { kind: 8, a: '#eef3f4', b: '#e0eaee', c: '#cddbe0', scale: 0.3 }; L.back = { kind: 5, a: '#eef3f4', b: '#dfe9ec', wall: 3 };
-      G.style = 2; G.round = 1.5; G.ca += 0.012; L.fog.den = 0; L.fog.col = null; L.sky.cloud = 0; L.sky.stars = 0; if (!oblique) C.ap = Math.max(C.ap, 0.55); else C.ap = Math.max(C.ap, 0.4); L.fx.rim = Math.max(L.fx.rim, 0.5); L.sky.int = Math.max(L.sky.int, 0.9); L.fx.bounce = 1.8;
+      G.style = 2; G.round = 1.5; G.ca += 0.012; G.con += 0.08; L.fog.den = 0; L.fog.col = null; L.sky.cloud = 0; L.sky.stars = 0; C.ap = clamp(C.ap, 0.34, 0.45); L.fx.rim = Math.max(L.fx.rim, 0.5); L.sky.int = Math.max(L.sky.int, 0.9); L.fx.bounce = 1.8;
       break;
     case 5: /* ジオラマ・ミニチュア感 */ L.fx.mat = 2; C.tilt = 0.5; C.tiltY = 0.56; G.sat *= 1.22; G.con += 0.05; if (!oblique && !(m === 'h' && show.front) && C.eye === 'rel') C.ky = Math.min(C.ky, -0.55); L.fog.den *= 0.5; break;
     case 6: /* ストップモーション風 */ L.fx.mat = 1; dyn.fps = 12;
