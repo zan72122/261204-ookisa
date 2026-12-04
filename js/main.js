@@ -364,6 +364,7 @@ g.advance = function (sec) {
   draw();
 };
 g.begin = begin;
+g.update = update; g.drawFrame = draw;   // けいそく用
 if (Q.get('mute')) setMuted(true);
 if (Q.get('skip')) begin();
 requestAnimationFrame(loop);

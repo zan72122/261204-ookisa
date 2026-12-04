@@ -834,7 +834,9 @@ export class Show {
       else roundRect(c, x - W / 2 * z, y0, W * z, y1 - y0, Math.min(12, W * z * 0.05));
       c.fill();
       if (this.magic > 0.5) {
-        c.globalAlpha = 0.9; c.strokeStyle = '#ffffff'; c.lineWidth = 2.5; c.setLineDash([8, 7]); c.lineDashOffset = -this.t * 14;
+        c.globalAlpha = 0.9; c.strokeStyle = '#ffffff'; c.lineWidth = 2.5;
+        // とても おおきく うつって いる ときは てんせんに しない（てんせんの けいさんが おもい ため）
+        if (W * z < cam.vw * 3) { c.setLineDash([8, 7]); c.lineDashOffset = -this.t * 14; }
         c.stroke();
       }
       c.restore();
@@ -901,7 +903,7 @@ export class Show {
       const top = Math.min(sh * 0.6, 6);
       if (fullRows) c.fillRect(X0, Y0 - top, Wd + 0.6, fullRows * pitch + top + 0.6);
       if (rem) c.fillRect(X0, Y0 + fullRows * pitch - top, rem * cw, pitch + top);
-    } else if (cw < 30) {
+    } else if (cw < 64 || pitch < 12) {
       const r0 = clamp(Math.floor((-Y0) / pitch) - 1, 0, kz), r1 = clamp(Math.ceil((cam.vh + sh - Y0) / pitch), 0, kz);
       for (let r = r0; r < r1; r++) {
         const n = r < fullRows ? kx : (r === fullRows ? rem : 0);

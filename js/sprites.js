@@ -46,6 +46,7 @@ export function getSprite(item, expr, vk, need) {
   if (maxDim * b > 1300) return null;
   const key = item.id + '|' + expr + '|' + (vk || '') + '|' + b;
   let sp = cache.get(key);
+  if (sp) sp.last = ++tick;
   if (!sp) {
     const pad = maxDim * PADF;
     const cv = document.createElement('canvas');
@@ -55,17 +56,35 @@ export function getSprite(item, expr, vk, need) {
     c.scale(b, b);
     c.translate(pad, pad);
     paint(c, item, expr, vk);
-    sp = { cv, b, pad, w: cv.width / b, h: cv.height / b };
+    sp = { cv, b, pad, w: cv.width / b, h: cv.height / b, last: ++tick, bytes: cv.width * cv.height * 4 };
     cache.set(key, sp);
+    total += sp.bytes;
+    if (total > LIMIT) evict();
   }
   return sp;
+}
+
+// メモリを つかいすぎない ように、ながく つかって いない えを すてる（iPad の Safari たいさく）
+const LIMIT = 110e6;
+let tick = 0, total = 0;
+function evict() {
+  const list = [...cache.entries()].sort((a, b) => a[1].last - b[1].last);
+  for (const [k, sp] of list) {
+    if (total < LIMIT * 0.6) break;
+    if (sp.last === tick) continue;
+    total -= sp.bytes;
+    sp.cv.width = 0; sp.cv.height = 0;
+    cache.delete(k);
+  }
 }
 
 // まんなか (cx,cy) に、おおきさ (w,h) で かく。ctx は CSSピクセル（DPR ずみ）
 export function drawItemAt(ctx, item, expr, vk, cx, cy, w, h, rot, flip, alpha) {
   if (w < 0.3 && h < 0.3) return;
   const sx = w / item.aw, sy = h / item.ah;
-  const sp = getSprite(item, expr || 'normal', vk, Math.max(sx, sy) * DPR);
+  let sp = getSprite(item, expr || 'normal', vk, Math.max(sx, sy) * DPR);
+  // がめんより ずっと おおきく うつる ときは、せんで かきなおさず、いちばん おおきな えを ひきのばす（おもく ならない ように）
+  if (!sp && Math.max(w, h) * DPR > 3200) sp = getSprite(item, expr || 'normal', vk, 1300 / Math.max(item.aw, item.ah) / 2 * 1.01);
   if (sp && !rot && !flip && (alpha == null || alpha >= 1)) {
     ctx.drawImage(sp.cv, cx - w / 2 - sp.pad * sx, cy - h / 2 - sp.pad * sy, sp.w * sx, sp.h * sy);
     return;
@@ -82,7 +101,9 @@ export function drawItemAt(ctx, item, expr, vk, cx, cy, w, h, rot, flip, alpha) 
 
 // タイル（しきつめ もよう よう。よはく なし）
 export function getTile(item, expr, vk, need) {
-  const b = bucket(item, need);
+  let b = bucket(item, need);
+  const md = Math.max(item.aw, item.ah);
+  while (md * b > 520 && b > 1e-3) b /= 2;      // タイルは おおきく しすぎない
   const key = item.id + '|' + expr + '|' + (vk || '') + '|' + b;
   let t = tiles.get(key);
   if (!t) {
