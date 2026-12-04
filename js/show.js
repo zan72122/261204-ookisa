@@ -770,7 +770,14 @@ export class Show {
       if (u === this.bigU && this.mode !== 'v') {
         // ものすごく ちかづいた ときは うすく（ふちの せんが かべに ならない ように）
         const k = Math.max(w / cam.vw, h / cam.vh);
-        if (k > 4) al *= clamp(1 - (k - 4) / 10, 0.2, 1);
+        if (k > 7) al *= clamp(1 - (k - 7) / 16, 0.22, 1);
+      }
+      if (u.clipY != null) {
+        // みずに つかって いる ぶぶんは かくす
+        c.save(); c.beginPath(); c.rect(cx - w * 2, cy - h * 2, w * 4, cam.sy(u.clipY) - (cy - h * 2)); c.clip();
+        drawItemAt(c, item, u.expr, u.vk, cx, cy, w, h, u.rot, u.flip, al);
+        c.restore();
+        return;
       }
       drawItemAt(c, item, u.expr, u.vk, cx - Math.sin(u.rot) * off, cy + Math.cos(u.rot) * off, w, h, u.rot, u.flip, al);
       return;

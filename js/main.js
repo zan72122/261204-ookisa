@@ -86,6 +86,7 @@ window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 resize();
 g.ui = new UI(g);
+g.items = ITEMS;
 
 // ------------------------------------------------------------
 // ながれ
@@ -109,6 +110,8 @@ g.pick = function (item, auto) {
   if (!auto) g.stopDemo();
   if (g.pickLock) return;
   if (g.picks.length >= 2) g.picks = [];
+  if (!g.picks.length) g.autoPicks = 0;
+  if (auto) g.autoPicks++;
   g.picks.push(item);
   g.ui.slotPop[g.picks.length - 1] = 1;
   sfx.pick();
@@ -117,9 +120,10 @@ g.pick = function (item, auto) {
     g.pickLock = true;
     g.pickFlash = 1;
     const [a, b] = g.picks;
+    const opts = g.autoPicks === 2 ? { demo: true } : undefined;
     g.co.run(function* () {
       yield 0.8;
-      g.startShow(a, b);
+      g.startShow(a, b, undefined, opts);
       yield 0.25;
       g.picks = []; g.pickLock = false; g.pickFlash = 0;
     });
@@ -128,13 +132,19 @@ g.pick = function (item, auto) {
 
 g.stopDemo = function () {
   if (g.demoOn) { g.demoOn = false; g.ui.hand.on = false; g.co.stop(g.demoTask); }
+  if (g.hintOn) { g.hintOn = false; g.ui.hand.on = false; g.co.stop(g.hintTask); }
 };
 
-function* demo() {
+// みほん（だれも さわらない ときに、かわりに えらんで みせる）
+const DEMOS = [['man', 'rocket'], ['cat', 'giraffe'], ['cup', 'bathtub'], ['girl', 'dino'], ['ball', 'house'],
+  ['pudding', 'teddy'], ['car', 'shinkansen'], ['apple', 'elephant'], ['dog', 'bus'], ['icecream', 'girl'], ['balloon', 'house']];
+let demoIdx = 0;
+
+function* demo(pair) {
   const ui = g.ui, h = ui.hand;
   g.demoOn = true;
   yield 0.7;
-  const ids = (Q.get('demo') || 'man,rocket').split(',');
+  const ids = pair || (Q.get('demo') || 'man,rocket').split(',');
   h.x = g.vw * 0.5; h.y = g.vh * 0.45;
   for (const id of ids) {
     const p = ui.itemCenter(id);
@@ -154,6 +164,27 @@ function* demo() {
   }
   h.on = false;
   g.demoOn = false;
+}
+
+// 「ここを おして みて」の ゆび
+function* hint() {
+  const ui = g.ui, h = ui.hand;
+  g.hintOn = true;
+  const pool = ITEMS.filter((it) => !g.picks.includes(it));
+  const it = pool[Math.floor(Math.random() * pool.length)];
+  const p = ui.itemCenter(it.id);
+  if (!h.on) { h.x = p.x + 90; h.y = p.y + 120; }
+  h.on = true;
+  const sx = h.x, sy = h.y;
+  for (let t = 0; t < 1; t += g.dt / 0.6) {
+    const e = t * t * (3 - 2 * t);
+    h.x = lerp(sx, p.x + 8, e); h.y = lerp(sy, p.y + 10, e) - Math.sin(e * Math.PI) * 30;
+    yield;
+  }
+  for (let k = 0; k < 2; k++) { h.press = 1; yield 0.45; }
+  yield 0.5;
+  h.on = false;
+  g.hintOn = false;
 }
 
 function begin() {
@@ -179,6 +210,7 @@ cv.addEventListener('pointerdown', (e) => {
   const p = pos(e);
   g.lastInput = g.t;
   unlock();
+  if (g.hintOn) { g.hintOn = false; g.ui.hand.on = false; g.co.stop(g.hintTask); }
   if (g.state === 'title') { begin(); return; }
   const ui = g.ui, hit = ui.hit(p.x, p.y);
   if (hit) {
@@ -207,7 +239,9 @@ cv.addEventListener('pointerdown', (e) => {
   if (g.show) {
     if (ui.shelf > 0.5 && !g.pickLock) { ui.shelfT = 0; g.picks = []; sfx.tap(); return; }
     ptr.down = true; ptr.id = e.pointerId; ptr.x = p.x; ptr.y = p.y;
-    g.show.poke(g.cam.wx(p.x), g.cam.wy(p.y));
+    const wx = g.cam.wx(p.x), wy = g.cam.wy(p.y);
+    g.fx.sparkle(wx, wy, 7 / g.cam.z, 4, { speed: 0.5 });   // どこを さわっても きらっと こたえる
+    g.show.poke(wx, wy);
   }
 }, { passive: false });
 cv.addEventListener('pointermove', (e) => {
@@ -239,6 +273,17 @@ function update(dt) {
   // おわったら たなを だす
   const s = g.show;
   if (s && s.state === 'settled' && g.ui.shelfT === 0 && g.t - s.settledAt > 8 && g.t - g.lastInput > 6) g.ui.shelfT = 1;
+  // だれも さわらない とき：ゆびで さそう → それでも なければ みほんを みせる
+  if (g.state === 'play' && !g.demoOn && !g.hintOn && !g.pickLock && g.ui.shelf > 0.95 && !Q.get('nodemo')) {
+    const idle = g.t - g.lastInput;
+    if (idle > 20 && !g.picks.length && (!s || s.state === 'settled')) {
+      g.lastInput = g.t;
+      g.demoTask = g.co.run(demo(DEMOS[++demoIdx % DEMOS.length]));
+    } else if (idle > 6 && g.t - (g.hintAt || 0) > 6) {
+      g.hintAt = g.t;
+      g.hintTask = g.co.run(hint());
+    }
+  }
 }
 
 function drawTitle() {

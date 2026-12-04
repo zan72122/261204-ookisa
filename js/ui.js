@@ -155,7 +155,7 @@ export class UI {
       c.lineWidth = sel ? 4 : 2;
       roundRect(c, cx - w / 2, cy - w / 2, w, w, 18);
       c.fill(); c.stroke();
-      if (it) drawIcon(c, it, cx, cy, w * 0.78, sel ? 'happy' : 'normal', sel ? Math.sin(this.t * 8) * 0.08 : 0);
+      if (it) drawIcon(c, it, cx, cy, w * (it.aw > it.ah * 2.2 ? 0.9 : 0.78), sel ? 'happy' : 'normal', sel ? Math.sin(this.t * 8) * 0.08 : 0, '', true);
       else this.drawGift(c, cx, cy, w * 0.3);
     }
     c.restore();
@@ -195,7 +195,7 @@ export class UI {
       if (!it) { c.setLineDash([14, 12]); c.lineDashOffset = -this.t * 20 * (next ? 1 : 0); }
       c.beginPath(); c.arc(p.x, p.y, r, 0, TAU); c.fill(); c.stroke();
       c.setLineDash([]);
-      if (it) drawIcon(c, it, p.x, p.y, r * 1.35, 'happy', Math.sin(this.t * 4 + i) * 0.06);
+      if (it) drawIcon(c, it, p.x, p.y, r * 1.35, 'happy', Math.sin(this.t * 4 + i) * 0.06, '', true);
     }
     c.restore();
   }

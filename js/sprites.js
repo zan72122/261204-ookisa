@@ -164,7 +164,14 @@ export function getMask(item, vk) {
 }
 
 // アイコン（わくに おさまる ように かく）
-export function drawIcon(ctx, item, cx, cy, size, expr, rot, vk) {
+// chibi: ほそながい ものを すこし ずんぐり させて みやすく する（たなの アイコン用）
+export function drawIcon(ctx, item, cx, cy, size, expr, rot, vk, chibi) {
   const s = Math.min(size / item.aw, size / item.ah);
-  drawItemAt(ctx, item, expr || 'normal', vk, cx, cy, item.aw * s, item.ah * s, rot || 0, false, 1);
+  let w = item.aw * s, h = item.ah * s;
+  if (chibi && item.mat !== 'living') {
+    const a = item.aw / item.ah;
+    if (a > 2.2) h *= Math.min(1.7, a / 2.2);
+    else if (a < 1 / 2.4) w *= Math.min(1.45, 1 / a / 2.4);
+  }
+  drawItemAt(ctx, item, expr || 'normal', vk, cx, cy, w, h, rot || 0, false, 1);
 }
