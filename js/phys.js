@@ -78,7 +78,7 @@ export class Phys {
     const K = this.K, out = [];
     const opts = () => ({ isStatic: true, friction: o.friction == null ? 0.5 : o.friction, restitution: o.restitution || 0.1,
       label: o.label || 'big', collisionFilter: { category: CAT.STATIC, mask: 0xffff } });
-    let parts = item.shape;
+    let parts = o.parts || item.shape;
     if (o.container && item.inner) {
       const n = item.inner, t = 40;
       parts = [['box', n.x - t, n.y, t, n.h + t], ['box', n.x + n.w, n.y, t, n.h + t], ['box', n.x - t, n.y + n.h, n.w + t * 2, t]];
@@ -229,6 +229,13 @@ export class Water {
         h[i] += d * (f[i] - f[i + 1]) / dx;
         if (h[i] < 0) h[i] = 0;
       }
+      // すこし ならす（ぎざぎざ ぼうし）
+      let prev = h[0];
+      for (let i = 1; i < n - 1; i++) {
+        const cur = h[i];
+        if (cur > 0 && prev > 0 && h[i + 1] > 0) h[i] = cur + 0.12 * (prev - 2 * cur + h[i + 1]);
+        prev = cur;
+      }
       if (this.rim < Infinity) {
         for (const i of [0, n - 1]) {
           if (h[i] > this.rim) {
@@ -252,47 +259,52 @@ export class Water {
     const eps = this.S * 1e-4;
     for (let i = 0; i < n; i++) if (h[i] > eps) { if (i0 < 0) i0 = i; i1 = i; }
     if (i0 < 0) return;
-    const yb = cam.sy(this.y);
-    const fr = this.front;
+    const yb = cam.sy(this.y), z = cam.z;
+    const fr = this.front, walls = this.walls;
     c.save();
-    // いくつかの かたまりに わけて かく
+    c.lineJoin = 'round'; c.lineCap = 'round';
     let s = i0;
     while (s <= i1) {
       while (s <= i1 && h[s] <= eps) s++;
       if (s > i1) break;
       let e = s;
       while (e + 1 <= i1 && h[e + 1] > eps) e++;
+      const m = e - s + 1;
+      // はしっこを まるく
+      const hh = (i) => {
+        let v = h[i];
+        if (!walls) { const k = Math.min(i - s, e - i) + 0.5; if (k < 3) v *= Math.sqrt(k / 3); }
+        return v * z + Math.sin(this.t * 3 + i * 0.5) * Math.min(v, this.S * 0.01) * z;
+      };
+      const X = (i) => cam.sx(this.x0 + (i + 0.5) * dx);
       const xa = cam.sx(this.x0 + s * dx), xb = cam.sx(this.x0 + (e + 1) * dx);
+      const top = () => {
+        c.lineTo(xa, yb - (walls ? hh(s) : 0));
+        for (let i = s; i < e; i++) c.quadraticCurveTo(X(i), yb - hh(i), (X(i) + X(i + 1)) / 2, yb - (hh(i) + hh(i + 1)) / 2);
+        c.lineTo(X(e), yb - hh(e));
+        c.lineTo(xb, yb - (walls ? hh(e) : 0));
+      };
       c.beginPath();
       c.moveTo(xa, yb);
-      for (let i = s; i <= e; i++) {
-        const x = cam.sx(this.x0 + (i + 0.5) * dx);
-        const wob = Math.sin(this.t * 3 + i * 0.7) * Math.min(h[i], this.S * 0.012) * cam.z;
-        c.lineTo(x, yb - h[i] * cam.z + wob);
-      }
+      top();
       c.lineTo(xb, yb);
       if (fr > 0) {
         // てまえがわ（ゆかに ひろがる ぶぶん）
         for (let i = e; i >= s; i--) {
-          const x = cam.sx(this.x0 + (i + 0.5) * dx);
-          const k = Math.min(1, (Math.min(i - s, e - i) + 0.5) / 3);
-          c.lineTo(x, yb + Math.min(h[i] * 0.5 + this.S * 0.03, this.S * 0.22) * cam.z * fr * Math.sqrt(k));
+          const k = Math.min(1, (Math.min(i - s, e - i) + 0.5) / Math.max(2, m * 0.2));
+          c.lineTo(X(i), yb + Math.min(h[i] * 0.6 + this.S * 0.04, this.S * 0.3) * z * fr * Math.sqrt(k));
         }
       }
       c.closePath();
-      c.globalAlpha = 0.82;
+      c.globalAlpha = 0.8;
       c.fillStyle = this.col;
       c.fill();
       c.globalAlpha = 0.9;
       c.strokeStyle = '#e8f9ff';
-      c.lineWidth = Math.max(1.5, Math.min(4, this.S * 0.02 * cam.z));
-      c.lineJoin = 'round';
+      c.lineWidth = Math.max(1.5, Math.min(4, this.S * 0.02 * z));
       c.beginPath();
-      for (let i = s; i <= e; i++) {
-        const x = cam.sx(this.x0 + (i + 0.5) * dx);
-        const wob = Math.sin(this.t * 3 + i * 0.7) * Math.min(h[i], this.S * 0.012) * cam.z;
-        if (i === s) c.moveTo(x, yb - h[i] * cam.z + wob); else c.lineTo(x, yb - h[i] * cam.z + wob);
-      }
+      c.moveTo(xa, yb - (walls ? hh(s) : 0));
+      top();
       c.stroke();
       s = e + 1;
     }

@@ -94,6 +94,7 @@ export class Show {
       u.x = u.home.x; u.y = u.home.y;
       u.flip = this.unitFlip;
     }
+    if (!this.frameWhole) this.frameWhole = this.frameAll;
     this.D = acc;                                 // がめんに ならぶ こすう
     if (m === 'a') this.N = Math.max(1, Math.round(acc));
     if (m !== 'v') this.N = Math.max(this.N, 1);
@@ -107,11 +108,25 @@ export class Show {
     return u;
   }
 
+  // がめんの つかえる はんいの たてよこ ひ
+  viewAsp() {
+    const cam = this.cam, s = cam.safe;
+    return (cam.vw - s.l - s.r) / Math.max(1, cam.vh - s.t - s.b);
+  }
+
   // ---- たかさ：よこに タワー ----
   layoutH() {
     const { uw, uh, bw, bh, N, dir } = this;
+    const asp = this.viewAsp();
+    const H = Math.max(N * uh, this.twin ? 0 : bh);
+    const fh = H * 1.19, fw = fh * asp;
     const gap = Math.max(uw * 0.3, bw * 0.03);
-    const xT = this.twin ? 0 : -dir * (gap / 2 + uw / 2);
+    // よこに ながい ものは、タワーを てまえに たてる
+    const front = this.front = !this.twin && (uw + gap + bw) * 1.16 > fw * 1.5;
+    let xT, bx;
+    if (this.twin) { xT = 0; bx = 0; }
+    else if (front) { xT = -dir * fw * 0.2; bx = dir * fw * 0.17; }
+    else { xT = -dir * (gap / 2 + uw / 2); bx = dir * (gap / 2 + bw / 2); }
     this.xT = xT;
     const k = Math.ceil(N / CAP);
     for (let i0 = 0; i0 < N; i0 += k) {
@@ -122,12 +137,13 @@ export class Show {
     this.unitFlip = dir < 0;
     if (this.bigU) {
       const B = this.bigU;
-      B.home = { x: dir * (gap / 2 + bw / 2), y: -bh / 2 };
+      B.home = { x: bx, y: -bh / 2 };
       B.flip = dir > 0;
     }
-    const H = Math.max(N * uh, this.twin ? 0 : bh);
-    const xa = this.twin ? -uw * 2 : Math.min(xT - uw / 2, B0(this.bigU, bw)), xb = this.twin ? uw * 2 : Math.max(xT + uw / 2, B1(this.bigU, bw));
-    this.frameAll = sideFrame(xa, xb, H);
+    if (this.twin) this.frameAll = sideFrame(-fw * 0.42, fw * 0.42, H);
+    else if (front) this.frameAll = { x0: -fw / 2, x1: fw / 2, y0: -H * 1.06, y1: H * 0.13 };
+    else this.frameAll = sideFrame(Math.min(xT - uw / 2, bx - bw / 2), Math.max(xT + uw / 2, bx + bw / 2), H);
+    this.frameWhole = this.frameAll;
     this.frameStart = sideFrame(xT - uw * 2.2, xT + uw * 2.2, uh * 2.6);
     this.startFocus = { x: xT, y: -uh / 2 };
   }
@@ -135,6 +151,7 @@ export class Show {
   // ---- よこ：うえの いたに ならべる ----
   layoutW() {
     const { uw, uh, bw, bh, N, dir } = this;
+    const asp = this.viewAsp();
     const k = Math.ceil(N / CAP);
     const yR = this.twin ? -uh / 2 : -bh - uh / 2;
     const xS = this.twin ? -dir * N * uw / 2 : -dir * bw / 2;
@@ -150,9 +167,14 @@ export class Show {
       this.bigU.home = { x: 0, y: -bh / 2 };
       const x0 = Math.min(xS, xS + dir * len, -bw / 2), x1 = Math.max(xS, xS + dir * len, bw / 2);
       this.plank = { x0, x1, y: -bh, a: 1 };
-      this.frameAll = sideFrame(x0, x1, bh + uh);
+      const whole = this.frameWhole = sideFrame(x0, x1, bh + uh);
+      // ならんだ れつが おおきく みえる ように（したは きれても よい）
+      const pad = (x1 - x0) * 0.07, fw = x1 - x0 + pad * 2;
+      const y0 = -(bh + uh * 1.3);
+      const y1 = Math.min(Math.max(y0 + fw / asp, -bh + uh * 0.6), whole.y1);
+      this.frameAll = { x0: x0 - pad, x1: x1 + pad, y0, y1 };
     } else {
-      this.frameAll = sideFrame(-len / 2 - uw, len / 2 + uw, uh * 2.2);
+      this.frameAll = this.frameWhole = sideFrame(-len / 2 - uw, len / 2 + uw, uh * 2.2);
     }
     const fx = xS + dir * uw * 1.5;
     this.frameStart = { x0: fx - uw * 2.6, x1: fx + uw * 2.6, y0: yR - uh * 1.5, y1: yR + uh * 1.3 };
@@ -486,6 +508,7 @@ export class Show {
       if (u.q !== 0 || u.qv !== 0) {
         u.qv += (-u.q * 180 - u.qv * 9) * dt;
         u.q += u.qv * dt;
+        if (u.q > 0.45) { u.q = 0.45; if (u.qv > 0) u.qv = 0; } else if (u.q < -0.35) { u.q = -0.35; if (u.qv < 0) u.qv = 0; }
         if (Math.abs(u.q) < 0.002 && Math.abs(u.qv) < 0.02) { u.q = 0; u.qv = 0; }
       }
     }
@@ -493,9 +516,11 @@ export class Show {
     if (B && (B.q !== 0 || B.qv !== 0)) {
       B.qv += (-B.q * 120 - B.qv * 8) * dt;
       B.q += B.qv * dt;
+      if (B.q > 0.16) { B.q = 0.16; if (B.qv > 0) B.qv = 0; } else if (B.q < -0.14) { B.q = -0.14; if (B.qv < 0) B.qv = 0; }
       if (Math.abs(B.q) < 0.002 && Math.abs(B.qv) < 0.02) { B.q = 0; B.qv = 0; }
     }
     for (const e of this.extras) e.update && e.update(dt);
+    this.updateLens(dt);
     // まほうの きらきら
     if (this.magic > 0.5 && (this.state === 'hold' || this.state === 'build') && this.shownD > 0) {
       this.sparkT = (this.sparkT || 0) + dt;
@@ -540,6 +565,103 @@ export class Show {
       this.drawUnit(c, B, true);
       c.restore();
     }
+  }
+
+  // ---- むしめがね：ちいさすぎて みえない ときに おおきく うつす ----
+  lensFocus() {
+    const us = this.units;
+    if (!us.length) return null;
+    return this.mode === 'v' ? us[us.length >> 1] : us[Math.min(us.length - 1, Math.floor(us.length * 0.3))];
+  }
+  updateLens(dt) {
+    const z = this.cam.z, st = this.state;
+    const pmax = Math.max(this.uw, this.uh) * z, pmin = Math.min(this.uw, this.uh) * z;
+    const u = this.lensFocus();
+    let want = 0;
+    if (u && u.shown > 0 && u.mode === 'home' && !this.phys && (st === 'build' || st === 'hold' || (st === 'real' && this.mode !== 'a'))) {
+      const k = this.lensOn ? 1.6 : 1;
+      want = (pmax < 20 * k || pmin < 9 * k) ? 1 : 0;
+    }
+    this.lensOn = want;
+    this.lensA = (this.lensA || 0) + (want - (this.lensA || 0)) * (1 - Math.exp(-dt * 10));
+  }
+  drawLens(c) {
+    const a = this.lensA || 0;
+    if (a < 0.03) return;
+    const u = this.lensFocus();
+    if (!u) return;
+    const cam = this.cam, s = cam.safe;
+    const R0 = Math.min(104, cam.vh * 0.14), R = R0 * (a > 0.97 ? 1 : ease.outBack(clamp(a, 0, 1)));
+    const floor = this.mode === 'a';
+    const hx = u.home.x, hy = floor ? u.home.fz * FZ - this.uh * 0.45 : u.home.y;
+    const fxs = cam.sx(hx), fys = cam.sy(hy);
+    const d = R0 + 46, sd = -this.dir;
+    const cands = this.mode === 'w' ? [[0, -1], [0, 1], [sd, 0], [-sd, 0]]
+      : this.mode === 'v' ? [[sd * 1.6, -0.3], [-sd * 1.6, -0.3], [0, -1.4], [0, 1.4]]
+        : floor ? [[sd * 2.2, -0.5], [-sd * 2.2, -0.5], [sd * 1.2, -1], [0, -1.2]]
+          : [[sd, -0.3], [-sd, -0.3], [0, -1]];
+    const minX = s.l + R0 + 8, maxX = cam.vw - s.r - R0 - 8, minY = s.t + R0 + 8, maxY = cam.vh - s.b - R0 - 8;
+    let tx = 0, ty = 0, ok = false;
+    for (const [kx, ky] of cands) {
+      tx = fxs + kx * d; ty = fys + ky * d;
+      if (tx >= minX && tx <= maxX && ty >= minY && ty <= maxY) { ok = true; break; }
+    }
+    if (!ok) { tx = clamp(fxs + cands[0][0] * d, minX, maxX); ty = clamp(fys + cands[0][1] * d, minY, maxY); }
+    const P = this.lensP || (this.lensP = { x: tx, y: ty });
+    if (a < 0.15) { P.x = tx; P.y = ty; } else { P.x += (tx - P.x) * 0.12; P.y += (ty - P.y) * 0.12; }
+    const lx = P.x, ly = P.y;
+    const zl = Math.min(R0 * 1.15 / Math.max(this.uw, this.uh), 62 / Math.min(this.uw, this.uh));
+    c.save();
+    // どこを みているか（しっぽ）
+    const ang = Math.atan2(fys - ly, fxs - lx), dist = Math.hypot(fxs - lx, fys - ly);
+    if (dist > R * 1.05) {
+      c.globalAlpha = 0.85 * a;
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.moveTo(fxs, fys);
+      c.lineTo(lx + Math.cos(ang + 0.5) * R, ly + Math.sin(ang + 0.5) * R);
+      c.lineTo(lx + Math.cos(ang - 0.5) * R, ly + Math.sin(ang - 0.5) * R);
+      c.closePath(); c.fill();
+      c.globalAlpha = a;
+    }
+    // え（もちて）
+    const ha = this.mode === 'w' ? -0.9 : (lx < fxs ? 2.4 : 0.75);
+    c.lineCap = 'round';
+    c.strokeStyle = '#5a3d2b'; c.lineWidth = 22;
+    c.beginPath(); c.moveTo(lx + Math.cos(ha) * R, ly + Math.sin(ha) * R); c.lineTo(lx + Math.cos(ha) * (R + 44), ly + Math.sin(ha) * (R + 44)); c.stroke();
+    c.strokeStyle = '#ff9ec4'; c.lineWidth = 14;
+    c.beginPath(); c.moveTo(lx + Math.cos(ha) * (R + 6), ly + Math.sin(ha) * (R + 6)); c.lineTo(lx + Math.cos(ha) * (R + 44), ly + Math.sin(ha) * (R + 44)); c.stroke();
+    // なかみ
+    c.save();
+    c.beginPath(); c.arc(lx, ly, R, 0, TAU); c.clip();
+    c.fillStyle = '#e4f6ff'; c.fillRect(lx - R, ly - R, R * 2, R * 2);
+    const sv = { x: cam.x, y: cam.y, z: cam.z, ox: cam.ox, oy: cam.oy };
+    cam.x = hx; cam.y = hy; cam.z = zl * (R / R0); cam.ox = lx - cam.vw / 2; cam.oy = ly - cam.vh / 2;
+    const gy = floor ? ly - R : cam.sy(0);
+    if (gy < ly + R) { c.fillStyle = '#a9e38c'; c.fillRect(lx - R, gy, R * 2, ly + R - gy); }
+    this.inLens = true;
+    try {
+      if (floor) {
+        // ゆかに ならんだ なかまを すこし すきまを あけて みせる
+        const it = this.unit, k = Math.min(R0 * 0.62 / it.ah, R0 * 0.62 / it.aw) * (R / R0);
+        const w = it.aw * k, h = it.ah * k, px = w * 1.04, py = Math.max(h * 0.62, R0 * 0.3);
+        for (let r = -3; r <= 3; r++) for (let q = -3; q <= 3; q++) {
+          const x = lx + (q + (r & 1 ? 0.5 : 0)) * px, y = ly + r * py + h * 0.1;
+          if (Math.hypot(x - lx, y - ly) > R + Math.max(w, h)) continue;
+          const bob = Math.sin(this.t * 3 + q * 1.7 + r * 2.3) * h * 0.02;
+          drawItemAt(c, it, u.expr, this.vk, x, y + bob, w, h, 0, this.unitFlip, 1);
+        }
+      } else this.draw(c);
+    } finally { this.inLens = false; Object.assign(cam, sv); }
+    c.restore();
+    // ふち
+    c.strokeStyle = '#5a3d2b'; c.lineWidth = 13;
+    c.beginPath(); c.arc(lx, ly, R, 0, TAU); c.stroke();
+    c.strokeStyle = '#fff7d6'; c.lineWidth = 7;
+    c.beginPath(); c.arc(lx, ly, R, 0, TAU); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 5;
+    c.beginPath(); c.arc(lx, ly, R - 14, Math.PI * 1.08, Math.PI * 1.42); c.stroke();
+    c.restore();
   }
 
   drawShadow(c, x, rw, y) {
@@ -616,7 +738,7 @@ export class Show {
     o.scale(g.dpr, g.dpr);
     for (const u of this.units) this.drawUnit(o, u);
     const B = this.bigU;
-    if (!this.cont) {
+    if (!this.cont && !this.inLens) {
       o.globalCompositeOperation = 'destination-in';
       drawItemAt(o, B.item, 'none', '', cam.sx(B.x), cam.sy(B.y), B.w * cam.z, B.h * cam.z, 0, B.flip, 1);
     }
@@ -644,7 +766,13 @@ export class Show {
       }
       // ぷにっと つぶれる ときは あしもとを うごかさない
       const off = u.mode === 'phys' ? 0 : (H * u.sy * p * u.q) / 2;
-      drawItemAt(c, item, u.expr, u.vk, cx - Math.sin(u.rot) * off, cy + Math.cos(u.rot) * off, w, h, u.rot, u.flip, u.alpha);
+      let al = u.alpha;
+      if (u === this.bigU && this.mode !== 'v') {
+        // ものすごく ちかづいた ときは うすく（ふちの せんが かべに ならない ように）
+        const k = Math.max(w / cam.vw, h / cam.vh);
+        if (k > 4) al *= clamp(1 - (k - 4) / 10, 0.2, 1);
+      }
+      drawItemAt(c, item, u.expr, u.vk, cx - Math.sin(u.rot) * off, cy + Math.cos(u.rot) * off, w, h, u.rot, u.flip, al);
       return;
     }
     const shown = u.shown;
@@ -798,7 +926,7 @@ function B1(B, bw) { return B ? B.home.x + bw / 2 : 0; }
 // よこから みた ばめんの わく（じめんの したも すこし みせる）
 export function sideFrame(x0, x1, H) {
   const w = x1 - x0;
-  return { x0: x0 - w * 0.08, x1: x1 + w * 0.08, y0: -H * 1.1, y1: H * 0.2 };
+  return { x0: x0 - w * 0.07, x1: x1 + w * 0.07, y0: -H * 1.06, y1: H * 0.13 };
 }
 
 export function roundRect(c, x, y, w, h, r) {

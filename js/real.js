@@ -3,6 +3,7 @@ import { Show, Unit, FZ } from './show.js';
 import { Phys, Water, CAT } from './phys.js';
 import { clamp, lerp, ease, TAU, wrapAngle } from './util.js';
 import { sfx } from './audio.js';
+import { getMask } from './sprites.js';
 import './real_floor.js';
 
 const P = Show.prototype;
@@ -316,13 +317,13 @@ P.jumpOff = function (u, dir) {
   });
 };
 
-P.frameH = function () { return this.frameAll.y1 - this.frameAll.y0; };
+P.frameH = function () { return this.frameWhole.y1 - this.frameWhole.y0; };
 
 // ------------------------------------------------------------
 // ぶつりの せかいを つくる
 // ------------------------------------------------------------
 P.makePhys = function () {
-  const fa = this.frameAll, H = this.frameH();
+  const H = this.frameH();
   const K = 2400 / H;
   const ph = this.phys = new Phys(K);
   ph.timeScale = clamp(1.15 - 0.11 * Math.log10(Math.max(H, 1e-6)), 0.6, 1.2);
@@ -330,18 +331,53 @@ P.makePhys = function () {
   const B = this.bigU, big = this.big;
   this.physPost = this.postStep;
   this.waterGround = null; this.waterCont = null;
-  if (B && this.mode !== 'v') {
-    const parts = partsOf(big, B.flip);
+  if (B && this.mode !== 'v' && !(this.mode === 'h' && this.front)) {
+    const parts = partsOf(big, B.flip, this.mode === 'w');
     this.bigStatic = ph.addStaticItem(big, B.x - B.w / 2, B.y - B.h / 2, B.w / big.aw, B.h / big.ah,
       { parts, restitution: big.tr.bouncy ? 0.85 : 0.1, friction: big.tr.bouncy ? 0.2 : 0.5 });
+    // いれものの うえに みずが おちたら、まざって あふれる
+    this.overflow = null;
+    if (this.mode === 'w' && big.tr.container && big.inner) {
+      const sx = B.w / big.aw, sy = B.h / big.ah, n = big.inner;
+      const ix = B.flip ? big.aw - n.x - n.w : n.x;
+      this.overflow = { x0: B.x - B.w / 2 + ix * sx, x1: B.x - B.w / 2 + (ix + n.w) * sx, y: B.y - B.h / 2 + n.y * sy, n: 0 };
+    }
   } else if (B && this.mode === 'v' && this.cont) {
     this.bigStatic = ph.addStaticItem(big, B.x - B.w / 2, B.y - B.h / 2, B.w / big.aw, B.h / big.ah, { container: true });
   }
 };
 
-function partsOf(item, flip) {
+// え の りんかく から、うえの かたちに そった あたりはんてい を つくる
+const maskPartsCache = new Map();
+function maskParts(item) {
+  let r = maskPartsCache.get(item.id);
+  if (r) return r;
+  const m = getMask(item, ''), n = 18, tops = [];
+  for (let i = 0; i <= n; i++) {
+    const u0 = clamp((i - 0.5) / n, 0, 0.999), u1 = clamp((i + 0.5) / n, 0, 0.999);
+    let best = null;
+    for (let k = 0; k <= 4; k++) {
+      const u = lerp(u0, u1, k / 4);
+      for (let j = 0; j < 100; j++) { if (m.inside(u, (j + 0.5) / 100)) { if (best == null || j < best) best = j; break; } }
+    }
+    tops.push(best == null ? null : best / 100);
+  }
+  r = [];
+  for (let i = 0; i < n; i++) {
+    const a = tops[i], b = tops[i + 1];
+    if (a == null || b == null) continue;
+    if (a > 0.97 && b > 0.97) continue;
+    const x0 = item.aw * i / n, x1 = item.aw * (i + 1) / n;
+    r.push(['poly', [x0, a * item.ah, x1, b * item.ah, x1, item.ah, x0, item.ah]]);
+  }
+  if (!r.length) r = [['box', item.aw * 0.05, item.ah * 0.06, item.aw * 0.9, item.ah * 0.94]];
+  maskPartsCache.set(item.id, r);
+  return r;
+}
+
+function partsOf(item, flip, top) {
   let parts = item.shape;
-  if (!parts) parts = [['box', item.aw * 0.05, item.ah * 0.06, item.aw * 0.9, item.ah * 0.94]];
+  if (!parts || top) parts = maskParts(item);
   if (!flip) return parts;
   return parts.map((p) => {
     if (p[0] === 'box') return ['box', item.aw - p[1] - p[3], p[2], p[3], p[4]];
@@ -369,7 +405,9 @@ P.release = function (mc) {
   this.sway = null; this.tick = null;
   const mp = Object.assign({}, MP[mc]);
   if (mc === 'round' && this.unit.tr.bouncy) mp.restitution = 0.84;
-  if (m === 'v' && !this.cont) mp.frictionAir = 0.012;
+  // かたちの なかに つめた ものは、やまに ならずに ざらざらと ひろがる
+  const slump = m === 'v' && !this.cont;
+  if (slump) { mp.frictionAir = 0.012; mp.friction = Math.min(mp.friction, 0.06); mp.frictionStatic = 0.02; mp.chamfer = 0.3; }
   this.releasedAt = this.t;
   if (mc === 'liquid') { this.burstAll(); return; }
   if (mc === 'swarm') { this.swarmScatter(); return; }
@@ -382,6 +420,7 @@ P.release = function (mc) {
     else if (m === 'h') { o.va = rng.range(-0.25, 0.25); o.vx = side * uw * 0.25 * (u.idx / us.length); }
     else if (m === 'w') { o.va = rng.range(-0.5, 0.5); o.vx = rng.range(-0.3, 0.3) * uw; }
     else { o.va = rng.range(-0.6, 0.6); o.vx = rng.range(-0.5, 0.5) * uw; }
+    if (slump && this.bigU) o.vx = (o.vx || 0) + (u.x - this.bigU.x) / this.bw * this.bh * rng.range(0.5, 1.3);
     if (this.stable) { o.va = 0; o.vx = 0; u.vx0 = 0; u.rot = 0; }
     this.toBody(u, mp, o);
     if (!this.stable) u.expr = LIVING[mc] ? 'scared' : (mc === 'floaty' ? 'happy' : 'wow');
@@ -439,10 +478,12 @@ P.addDrop = function (x, y, area, vx, vy, col) {
 
 P.groundWater = function () {
   if (this.waterGround) return this.waterGround;
-  const A = Math.max(this.waterTotal || 0, 1e-12);
+  // ゆかの みずは おくにも ひろがるので、よこから みえる りょうは すくなめ
+  const KF = this.waterK = 0.4;
+  const A = Math.max((this.waterTotal || 0) * KF, 1e-12);
   const Sw = Math.sqrt(A);
-  const v = this.frameAll, vw = v.x1 - v.x0;
-  const hmin = Math.max(Sw * 0.05, A / (vw * 0.85));
+  const v = this.frameWhole, vw = v.x1 - v.x0;
+  const hmin = Math.max(Sw * 0.045, A / (vw * 0.7));
   const Wf = A / hmin;
   let cx = this.mode === 'h' ? this.xT : (this.bigU ? this.bigU.x : 0);
   const L = Wf * 0.8 + (this.mode === 'h' ? this.uw * 2 : this.bw * 0.65);
@@ -527,7 +568,7 @@ P.onHit = function (a, b, sp, x, y) {
   if (ground && v > 0.22 && this.fx.p.length < 500) this.fx.dust(x, 0, Math.max(this.uh * 0.22, 3 / this.cam.z), 2, { up: true });
   if (bigHit && this.bigU) {
     const B = this.bigU;
-    B.qv += 0.5 * v;
+    if (B.qv < 2) B.qv += 0.5 * v;
     if (this.big.tr.bouncy && v > 0.2) sfx.boing();
     if (this.big.mat === 'living' && v > 0.3) { B.expr = 'squeeze'; this.bigHitT = this.t; }
   }
@@ -544,17 +585,32 @@ P.postStep = function (dt) {
       const d = ds[i];
       d.t += dt;
       let gone = false;
+      const OV = this.overflow;
       if (WC && d.x > WC.x0 && d.x < WC.x1 && d.y + d.r >= WC.y - WC.depth(d.x) && d.y < WC.y + d.r) { WC.add(d.x, d.area, 1); gone = true; }
-      else {
+      else if (OV && d.x > OV.x0 && d.x < OV.x1 && d.y + d.r >= OV.y) {
+        // いれものの みずと まざって、ふちから あふれる
+        gone = true;
+        const B = this.bigU, sd = d.x < B.x ? -1 : 1;
+        const ex = B.x + sd * (B.w / 2 + this.uw * (0.2 + Math.random() * 0.8));
+        if (!W) W = this.groundWater();
+        W.add(ex, d.area * this.waterK, 2);
+        if (OV.n++ % 3 === 0) {
+          this.fx.drops(d.x, OV.y, d.r * 0.7, 1, { speed: 0.5, col: d.col });
+          this.fx.drops(sd < 0 ? OV.x0 : OV.x1, OV.y, d.r * 0.8, 1, { vx: sd * B.h * 0.6, speed: 0.3, floor: 0, col: d.col });
+        }
+        if (OV.n % 12 === 0) { B.qv += 0.5; B.expr = 'squeeze'; this.bigHitT = this.t; }
+      } else {
         const dep = W ? W.depth(d.x) : 0;
         if (d.y + d.r * 1.1 >= -dep) {
           if (!W) W = this.groundWater();
-          W.add(d.x, d.area, 1);
+          W.add(d.x, d.area * this.waterK, 2);
           gone = true;
           if (!splashed && Math.random() < 0.3) { this.fx.drops(d.x, -dep, d.r * 0.5, 2, { speed: 0.6, col: d.col }); splashed = true; }
-        } else if (d.t > 1.0 && d.body.speed < 0.3) {
-          // うえに のこった しずくは すべり おちる
-          ph.addVel(d.body, (Math.random() - 0.5) * this.uw * 3, 0);
+        } else if (d.t > 0.5 && d.body.speed < 0.6) {
+          // うえに のこった しずくは そとがわへ すべり おちる
+          const B = this.bigU, cx = B ? B.x : this.xT;
+          const sd = d.x === cx ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(d.x - cx);
+          ph.setVel(d.body, sd * Math.max(this.uw * 2.5, (B ? B.w : this.uw * 4) * 0.5), 0);
         }
       }
       if (gone) { ph.remove(d.body); if (Math.random() < 0.25) sfx.drip(); }
@@ -563,7 +619,7 @@ P.postStep = function (dt) {
     ds.length = w;
   }
   // がめんの ずっと そとに でた ものは けす
-  const fa = this.frameAll, span = (fa.x1 - fa.x0) * 2.2, cx = (fa.x0 + fa.x1) / 2, top = fa.y0 - this.frameH() * 1.5;
+  const fa = this.frameWhole, span = (fa.x1 - fa.x0) * 2.2, cx = (fa.x0 + fa.x1) / 2, top = fa.y0 - this.frameH() * 1.5;
   for (const u of this.units) {
     if (u.mode !== 'phys') continue;
     if (Math.abs(u.x - cx) > span || u.y < top || u.y > this.frameH()) { ph.remove(u.body); u.mode = 'gone'; }
@@ -582,8 +638,8 @@ P.waitCalm = function* (mc) {
   let t = 0, calm = 0;
   const H = this.frameH();
   // くずれる ようすを ひろく うつす
-  const fa = this.frameAll;
-  this.frame({ x0: fa.x0 - (fa.x1 - fa.x0) * 0.12, x1: fa.x1 + (fa.x1 - fa.x0) * 0.12, y0: fa.y0, y1: fa.y1 }, { speed: 2.5 });
+  const fa = this.frameWhole;
+  this.frame({ x0: fa.x0 - (fa.x1 - fa.x0) * 0.1, x1: fa.x1 + (fa.x1 - fa.x0) * 0.1, y0: fa.y0, y1: fa.y1 }, { speed: this.mode === 'w' ? 3.2 : 2.5 });
   if (this.stable) { yield 0.6; return; }
   while (t < maxT) {
     yield;
@@ -601,38 +657,94 @@ P.waitCalm = function* (mc) {
 // ------------------------------------------------------------
 P.liveUnits = function () { return this.units.filter((u) => u.mode === 'phys' && u.shown > 0); };
 
+// かたまりを 1こ ずつの すがたに もどす（ちかくで みる ため）
+P.unchunk = function (list) {
+  for (const u of list) {
+    if (u.single) continue;
+    u.orig = { kx: u.kx, ky: u.ky, n: u.n, shown: u.shown };
+    u.kx = 1; u.ky = 1; u.n = 1; u.shown = 1;
+    if (this.fx.p.length < 400) this.fx.dust(u.x, Math.min(0, u.y + u.h / 2), Math.max(this.uh * 0.3, 3 / this.cam.z), 1, { up: true });
+  }
+};
+
+// まんなか あたりに いる なかま（さいだい max にん）
+P.castOf = function (list, max) {
+  if (list.length <= max) return list.slice();
+  // いちばん かたまって いる ところを えらぶ
+  const s = list.slice().sort((a, b) => a.x - b.x);
+  let best = 0, bw = Infinity;
+  for (let i = 0; i + max <= s.length; i++) {
+    const w = s[i + max - 1].x - s[i].x;
+    if (w < bw) { bw = w; best = i; }
+  }
+  return s.slice(best, best + max);
+};
+
+// ならんだ ときの はんいを さきに うつす
+P.focusRow = function (cast, cx, gapK) {
+  const n = cast.length, gap = this.uw * 0.74 * (gapK || 1);
+  if (cx == null) cx = cast.reduce((a, u) => a + u.x, 0) / n;
+  const w = Math.max(gap * (n + 1), this.uw * 5);
+  const h = Math.max(this.uh * 2.3, w * 0.42);
+  this.frame({ x0: cx - w * 0.56, x1: cx + w * 0.56, y0: -h, y1: h * 0.2 }, { speed: 2.4 });
+};
+
+// なかまに ちかよって うつす
+P.focusOn = function (list, o) {
+  o = o || {};
+  list = list.filter((u) => u.mode !== 'gone');
+  if (!list.length) return;
+  let x0 = Infinity, x1 = -Infinity, y0 = 0;
+  for (const u of list) { x0 = Math.min(x0, u.x - u.w / 2); x1 = Math.max(x1, u.x + u.w / 2); y0 = Math.min(y0, u.y - u.h * 0.6); }
+  const B = this.bigU;
+  // おおきい ほうも ちかければ いっしょに
+  if (B && B.mode !== 'gone' && this.mode !== 'v' && !this.front && B.w < this.uw * 9 && B.h < this.uh * 9) {
+    x0 = Math.min(x0, B.x - B.w / 2); x1 = Math.max(x1, B.x + B.w / 2); y0 = Math.min(y0, B.y - B.h / 2);
+  }
+  const minW = this.uw * (o.minW || 8);
+  if (x1 - x0 < minW) { const c0 = (x0 + x1) / 2; x0 = c0 - minW / 2; x1 = c0 + minW / 2; }
+  const w = x1 - x0;
+  y0 = Math.min(y0, -this.uh * 2.6);
+  this.frame({ x0: x0 - w * 0.1, x1: x1 + w * 0.1, y0: y0 * 1.2, y1: -y0 * 0.16 }, { speed: o.speed || 2.6 });
+};
+
 P.aftermath = function* (mc) {
   const S = this, rng = this.rng, fx = this.fx, B = this.bigU;
   const us = this.liveUnits();
+  if (mc === 'person' || mc === 'animal' || mc === 'heavyAnimal' || mc === 'vehicle') this.unchunk(us);
   const singles = us.filter((u) => u.single);
   // ちかくに よって ようすを みる
-  const focus = () => {
-    const list = this.units.filter((u) => u.mode !== 'gone' && u.shown > 0);
-    if (!list.length) return;
-    let x0 = Infinity, x1 = -Infinity, y0 = 0;
-    for (const u of list) { x0 = Math.min(x0, u.x - u.w / 2); x1 = Math.max(x1, u.x + u.w / 2); y0 = Math.min(y0, u.y - u.h); }
-    const fa = this.frameAll;
-    const minW = Math.min(this.uw * 9, fa.x1 - fa.x0);
-    if (x1 - x0 < minW) { const c0 = (x0 + x1) / 2; x0 = c0 - minW / 2; x1 = c0 + minW / 2; }
-    x0 = Math.max(x0, fa.x0 - (fa.x1 - fa.x0) * 0.3); x1 = Math.min(x1, fa.x1 + (fa.x1 - fa.x0) * 0.3);
-    const w = x1 - x0;
-    y0 = Math.min(y0, -this.uh * 3);
-    this.frame({ x0: x0 - w * 0.08, x1: x1 + w * 0.08, y0: y0 * 1.15, y1: -y0 * 0.2 }, { speed: 2.6 });
+  const focus = (max) => {
+    if (this.mode === 'v' && this.chunked) { this.frame(this.frameWhole, { speed: 2.2 }); return; }   // やまは ひろく うつす
+    this.focusOn(this.castOf(this.units.filter((u) => u.mode !== 'gone' && u.shown > 0), max || 24));
   };
 
   switch (mc) {
     case 'person': {
-      focus();
       if (!singles.length) { yield 1.2; break; }
+      // まんなかの なかまを のこして、ほかの ひとは かえっていく
+      const cast = this.castOf(singles, 11), inCast = new Set(cast);
+      this.focusRow(cast);
       let i = 0;
-      for (const u of singles) { this.standUp(u, Math.min(1.2, i * 0.05)); i++; }
-      yield 0.5 + Math.min(1.2, singles.length * 0.05);
+      for (const u of singles) { this.standUp(u, Math.min(1.0, i * 0.04)); i++; }
+      yield 0.5 + Math.min(1.0, singles.length * 0.04);
       for (const u of singles) { u.expr = 'dizzy'; }
-      for (const u of singles.slice(0, 14)) fx.emote(u, 'stars', { life: 1.2 });
+      let bottom = cast[0], top = cast[0];
+      for (const u of cast) { if (u.idx < bottom.idx) bottom = u; if (u.idx > top.idx) top = u; }
+      this.focusRow(cast, this.spreadOut(cast, cast.length >= 2 ? [bottom, top] : null, true));
+      for (const u of cast) fx.emote(u, 'stars', { life: 1.2 });
+      if (singles.length > cast.length) {
+        const mid = cast.reduce((a, u) => a + u.x, 0) / cast.length;
+        let k = 0;
+        for (const u of singles) {
+          if (inCast.has(u)) continue;
+          const dir = u.x < mid ? -1 : 1, delay = 0.25 + (k++ % 24) * 0.04;
+          this.co.run(function* () { yield delay; if (u.mode !== 'actor') return; u.expr = 'happy'; yield* S.runOff(u, dir, 6); });
+        }
+      }
       yield 1.1;
-      const bottom = singles[0], top = singles[singles.length - 1];
-      for (const u of singles) { u.expr = rng.chance(0.6) ? 'laugh' : 'happy'; }
-      if (singles.length >= 2) {
+      for (const u of cast) { u.expr = rng.chance(0.6) ? 'laugh' : 'happy'; }
+      if (cast.length >= 2) {
         // したの ひとが うえの ひとに ぷんぷん
         bottom.expr = 'angry'; top.expr = 'worry';
         bottom.flip = top.x < bottom.x; top.flip = bottom.x < top.x;
@@ -642,42 +754,52 @@ P.aftermath = function* (mc) {
           sfx.angry(); bottom.qv += 2.4;
           this.tw.to(top, { rot: 0.3 * (top.flip ? -1 : 1) }, 0.16); this.tw.to(top, { rot: 0 }, 0.16, null, 0.2);
           if (k === 1) sfx.giggle();
-          for (const u of singles) if (u !== bottom && u !== top && rng.chance(0.3)) u.qv += 1.6;
+          for (const u of cast) if (u !== bottom && u !== top && rng.chance(0.3)) u.qv += 1.6;
           yield 0.55;
         }
-        bottom.expr = 'happy'; top.expr = 'happy';
+        // 「ごめんね」「いいよ」
+        top.expr = 'happy'; fx.emote(top, 'heart', { life: 1.3 });
+        this.tw.to(top, { rot: 0.35 * (top.flip ? -1 : 1) }, 0.2); this.tw.to(top, { rot: 0 }, 0.2, null, 0.45);
+        yield 0.6;
+        bottom.expr = 'happy';
         fx.emote(bottom, 'note', { life: 1.4 });
       }
       sfx.giggle();
-      for (const u of singles) { u.expr = 'laugh'; u.qv += 1.5; }
+      for (const u of cast) { u.expr = 'laugh'; u.qv += 1.5; }
       yield 0.9;
-      for (const u of singles) u.expr = 'happy';
+      for (const u of cast) u.expr = 'happy';
       break;
     }
     case 'animal': case 'heavyAnimal': {
-      focus();
+      if (!singles.length) { yield 1; break; }
+      const cast = this.castOf(singles, 9), inCast = new Set(cast);
+      this.focusRow(cast);
       let i = 0;
       const heavy = mc === 'heavyAnimal';
-      for (const u of singles) { this.standUp(u, Math.min(1.2, i * 0.06)); i++; }
-      yield 0.5 + Math.min(1.2, singles.length * 0.06);
+      for (const u of singles) { this.standUp(u, Math.min(1.0, i * 0.04)); i++; }
+      yield 0.5 + Math.min(1.0, singles.length * 0.04);
       for (const u of singles) u.expr = 'dizzy';
-      for (const u of singles.slice(0, 10)) fx.emote(u, 'stars', { life: 1 });
+      for (const u of cast) fx.emote(u, 'stars', { life: 1 });
+      this.focusRow(cast, this.spreadOut(cast, null, true, 1.1), 1.1);
       yield 0.9;
       sfx.voice(this.unit.tr.voice);
       i = 0;
+      let stayed = 0;
       for (const u of singles) {
-        const stay = rng.chance(heavy ? 0.6 : 0.3);
+        const isCast = inCast.has(u);
+        const stay = isCast && (rng.chance(heavy ? 0.6 : 0.4) || (!stayed && u === cast[cast.length - 1]));
+        if (stay) stayed++;
         u.expr = 'happy';
         if (stay) { if (rng.chance(0.5)) { u.expr = 'sleep'; fx.emote(u, 'zzz', { life: 4 }); } else fx.emote(u, 'note', { life: 1.4 }); continue; }
-        const dir = rng.sign(), delay = i++ * 0.12;
-        this.co.run(function* () { yield delay; if (rng.chance(0.4)) sfx.voice(S.unit.tr.voice); yield* S.runOff(u, dir, heavy ? 2.5 : 5); });
+        const dir = rng.sign(), delay = (i++ % 20) * 0.1;
+        this.co.run(function* () { yield delay; if (u.mode !== 'actor') return; if (rng.chance(0.3)) sfx.voice(S.unit.tr.voice); yield* S.runOff(u, dir, heavy ? 2.5 : 5); });
       }
       if (heavy) { this.cam.shake(6); sfx.thud(0.8); }
       yield 2.2;
       break;
     }
     case 'vehicle': {
-      focus();
+      focus(14);
       let i = 0;
       for (const u of singles) { this.standUp(u, Math.min(1, i * 0.07)); i++; }
       yield 0.6 + Math.min(1, singles.length * 0.07);
@@ -699,13 +821,14 @@ P.aftermath = function* (mc) {
     }
     case 'round': {
       for (const u of us) u.expr = 'laugh';
-      yield 0.8;
+      focus(40);
+      yield 1.0;
       for (const u of us) u.expr = 'happy';
       break;
     }
     case 'soft': {
       focus();
-      for (const u of us) { u.expr = 'happy'; u.qv += 2; this.tw.to(u, { sx: 1, sy: 1 }, 0.5, ease.outElastic); }
+      for (const u of us) { u.expr = 'happy'; u.qv += 2.5; }
       sfx.boing();
       yield 0.6;
       for (const u of singles.slice(0, 8)) fx.emote(u, 'note', { life: 1.4 });
@@ -730,18 +853,60 @@ P.aftermath = function* (mc) {
         yield 1.4;
         break;
       }
-      for (const u of singles) u.expr = 'dizzy';
+      focus(30);
+      for (const u of us) u.expr = 'dizzy';
       for (const u of singles.slice(0, 10)) fx.emote(u, 'stars', { life: 1.4 });
-      yield 1.2;
-      for (const u of singles) u.expr = mc === 'building' ? 'worry' : 'normal';
+      yield 1.4;
+      for (const u of us) u.expr = mc === 'building' ? 'worry' : 'normal';
+      // いちばん うえの こが 「えへへ」
+      if (singles.length) {
+        let topU = singles[0];
+        for (const u of singles) if (u.y < topU.y) topU = u;
+        topU.expr = 'laugh'; topU.qv += 2; fx.emote(topU, 'note', { life: 1.4 });
+        sfx.giggle();
+        yield 0.7;
+      }
       break;
     }
     default: yield 0.6;
   }
+  const z0 = this.cam.tz;
   yield* this.bigAfter(mc);
-  // おちついたら ぜんたいを うつす
-  const fa = this.frameAll;
-  this.frame(fa, { speed: 2 });
+  const rest = this.units.filter((u) => u.mode !== 'gone' && u.shown > 0 && u.alpha > 0.3);
+  if (!rest.length) { if (this.bigU && this.bigU.mode !== 'gone') this.frame(this.frameWhole, { speed: 2 }); }
+  else if (this.cam.tz < z0 * 0.8) focus(24);     // とおくを うつした あとは、もどって くる
+};
+
+// かさなって たっている ものを よこに ひろげる
+P.spreadOut = function (list, pair, gather, gapK) {
+  const s = list.slice().sort((a, b) => a.x - b.x), n = s.length;
+  if (n < 2) return n ? s[0].x : 0;
+  const gap = this.uw * 0.74 * (gapK || 1);
+  let xs = s.map((u) => u.x);
+  const cx = xs.reduce((a, b) => a + b, 0) / n;
+  if (gather) xs = xs.map((_, i) => cx + (i - (n - 1) / 2) * gap);   // まんなかに あつまって ならぶ
+  if (pair) {
+    // おこる ひとと おこられる ひとを となりどうしに
+    const ib = s.indexOf(pair[0]);
+    let it = s.indexOf(pair[1]);
+    if (ib >= 0 && it >= 0 && Math.abs(ib - it) > 1) {
+      const t = s.splice(it, 1)[0];
+      const nb = s.indexOf(pair[0]);
+      s.splice(it > ib ? nb + 1 : nb, 0, t);
+    }
+  }
+  for (let it = 0; it < 30; it++) {
+    for (let i = 1; i < n; i++) {
+      const d = xs[i] - xs[i - 1];
+      if (d < gap) { const m = (gap - d) / 2; xs[i - 1] -= m; xs[i] += m; }
+    }
+  }
+  s.forEach((u, i) => {
+    if (Math.abs(xs[i] - u.x) < 1e-9) return;
+    if (gather && Math.abs(xs[i] - u.x) > this.uw * 0.4) u.flip = xs[i] < u.x;
+    this.tw.to(u, { x: xs[i] }, 0.55, ease.io2 || ease.out2);
+  });
+  return cx;
 };
 
 // アイスが とける
@@ -759,7 +924,7 @@ P.meltAll = function* (us) {
       u.expr = 'squeeze';
       yield 0.25;
       fx.drops(u.x, u.y, S.uh * 0.14, 4, { col: '#ffb3c7', speed: 0.4, floor: 0 });
-      W.add(u.x, u.w * u.h * 0.45, 1);
+      W.add(u.x, u.w * u.h * 0.45 * S.waterK, 2);
       sfx.drip();
       if (u.single) { u.vk = 'cone'; u.expr = 'none'; } else { u.alpha = 0.6; }
     });
@@ -958,6 +1123,7 @@ P.rewind = function* () {
   if (this.mode === 'a') this.units.sort((a, b) => a.idx - b.idx);
   for (const u of us) {
     u.body = null;
+    if (u.orig) { u.kx = u.orig.kx; u.ky = u.orig.ky; u.n = u.orig.n; u.shown = u.orig.shown; u.orig = null; }
     if (u.mode === 'gone' || u.alpha < 0.5) {
       // そとから もどってくる
       u.x = u.home.x + (Math.random() - 0.5) * (v.x1 - v.x0);

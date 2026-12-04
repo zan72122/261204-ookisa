@@ -16,7 +16,7 @@ class Camera {
     this.x = 0; this.y = -0.6; this.z = 220; this.tx = 0; this.ty = -0.6; this.tz = 220;
     this.speed = 4; this.vw = 1; this.vh = 1;
     this.shk = 0; this.ox = 0; this.oy = 0;
-    this.safe = { l: 112, r: 26, t: 104, b: 26 };
+    this.safe = { l: 112, r: 26, t: 100, b: 58 };
   }
   sx(wx) { return (wx - this.x) * this.z + this.vw / 2 + this.ox; }
   sy(wy) { return (wy - this.y) * this.z + this.vh / 2 + this.oy; }
@@ -293,6 +293,7 @@ function draw() {
       g.fx.draw(c, g.cam, 0);
       g.fx.drawEmotes(c, g.cam);
       g.fx.draw(c, g.cam, 1);
+      g.show.drawLens(c);
     }
     g.ui.draw(c);
   }
